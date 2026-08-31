@@ -1,0 +1,141 @@
+<Window
+    x:Class="AskDroid.Views.HudWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="AskDroid"
+    Width="580"
+    SizeToContent="Height"
+    WindowStartupLocation="Manual"
+    WindowStyle="None"
+    AllowsTransparency="True"
+    Background="Transparent"
+    ShowInTaskbar="False"
+    ShowActivated="True">
+
+    <Window.Resources>
+        <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource DarkTextBox}" />
+        <Style TargetType="{x:Type Button}" BasedOn="{StaticResource GhostButton}" />
+        <Style TargetType="CheckBox" BasedOn="{StaticResource CheckStyle}" />
+    </Window.Resources>
+
+    <Border
+        x:Name="RootBorder"
+        Margin="12"
+        Padding="20"
+        Background="{StaticResource PanelBrush}"
+        BorderThickness="0"
+        CornerRadius="20">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="28" Direction="270" Opacity="0.35" ShadowDepth="8" Color="#000000" />
+        </Border.Effect>
+        <Border.RenderTransform>
+            <TranslateTransform />
+        </Border.RenderTransform>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Composer: image preview + prompt + Ask -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border
+                    x:Name="PreviewBorder"
+                    Grid.ColumnSpan="2"
+                    Background="{StaticResource FieldBrush}"
+                    BorderBrush="{StaticResource FieldBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="6"
+                    Margin="0,0,0,8"
+                    Visibility="Collapsed">
+                    <Grid>
+                        <Image x:Name="PreviewImage" MaxHeight="120" Stretch="Uniform" />
+                        <Button
+                            x:Name="RemoveImageButton"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Width="28"
+                            Height="28"
+                            ToolTip="Remove image"
+                            AutomationProperties.Name="Remove image">
+                            <Path
+                                Data="M 0,0 L 10,10 M 10,0 L 0,10"
+                                Stroke="#FF1B2635"
+                                StrokeThickness="1.5"
+                                StrokeStartLineCap="Round"
+                                StrokeEndLineCap="Round" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <TextBox
+                    x:Name="Composer"
+                    Grid.Row="1"
+                    MaxHeight="140"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalContentAlignment="Top"
+                    AcceptsReturn="True" />
+                <Button x:Name="AskButton" Grid.Row="1" Grid.Column="1" Margin="8,0,0,0" Content="Ask" ToolTip="Ctrl+Enter" />
+            </Grid>
+
+            <!-- Answer area -->
+            <Border
+                Grid.Row="1"
+                MaxHeight="320"
+                Margin="0,0,0,12"
+                Background="{StaticResource FieldBrush}"
+                BorderBrush="{StaticResource FieldBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14,12">
+                    <TextBlock
+                        x:Name="AnswerTextBlock"
+                        Text="The answer streams here while Droid works."
+                        TextWrapping="Wrap"
+                        FontSize="14"
+                        LineHeight="21"
+                        Foreground="{StaticResource TextBrush}"
+                        Typography.NumeralAlignment="Tabular" />
+                </ScrollViewer>
+            </Border>
+
+            <!-- Status bar: status text + completion actions + settings -->
+            <DockPanel Grid.Row="2" LastChildFill="True">
+                <Button
+                    DockPanel.Dock="Right"
+                    x:Name="GearButton"
+                    Margin="8,0,0,0"
+                    ToolTip="Open settings"
+                    AutomationProperties.Name="Open settings">
+                    <Canvas Width="14" Height="14">
+                        <Line X1="0" Y1="3" X2="14" Y2="3" Stroke="#FF1B2635" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Ellipse Canvas.Left="1" Canvas.Top="1" Width="4" Height="4" Fill="#FFF5F7FA" Stroke="#FF1B2635" StrokeThickness="1.5" />
+                        <Line X1="0" Y1="7" X2="14" Y2="7" Stroke="#FF1B2635" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Ellipse Canvas.Left="7" Canvas.Top="5" Width="4" Height="4" Fill="#FFF5F7FA" Stroke="#FF1B2635" StrokeThickness="1.5" />
+                        <Line X1="0" Y1="11" X2="14" Y2="11" Stroke="#FF1B2635" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Ellipse Canvas.Left="3" Canvas.Top="9" Width="4" Height="4" Fill="#FFF5F7FA" Stroke="#FF1B2635" StrokeThickness="1.5" />
+                    </Canvas>
+                </Button>
+                <Button DockPanel.Dock="Right" x:Name="OpenFileButton" Margin="8,0,0,0" Content="Open file" Visibility="Collapsed" />
+                <Button DockPanel.Dock="Right" x:Name="CopyButton" Content="Copy" Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="StatusTextBlock"
+                    Foreground="{StaticResource StatusBrush}"
+                    FontSize="12"
+                    Typography.NumeralAlignment="Tabular" />
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

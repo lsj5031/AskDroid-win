@@ -1,0 +1,33 @@
+<Window
+    x:Class="AskDroid.Views.PillWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="AskDroid"
+    WindowStyle="None"
+    AllowsTransparency="True"
+    Background="Transparent"
+    Topmost="True"
+    ShowInTaskbar="False"
+    ShowActivated="False"
+    SizeToContent="WidthAndHeight"
+    FontWeight="SemiBold">
+
+    <Border
+        x:Name="Pill"
+        Background="{StaticResource PanelBrush}"
+        BorderThickness="0"
+        CornerRadius="14"
+        Padding="16,8"
+        Margin="4"
+        Cursor="Hand">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" Direction="270" Opacity="0.35" ShadowDepth="4" Color="#000000" />
+        </Border.Effect>
+        <TextBlock
+            x:Name="PillText"
+            Text="Thinking…"
+            Foreground="#FF1B2635"
+            FontSize="12"
+            Typography.NumeralAlignment="Tabular" />
+    </Border>
+</Window>
