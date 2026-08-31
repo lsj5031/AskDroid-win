@@ -1,0 +1,14 @@
+# .NET build output
+bin/
+obj/
+dist/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local test/runtime state
+*.userprefs
+crash.log
