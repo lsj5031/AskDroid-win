@@ -30,4 +30,6 @@ internal static class ScreenShield
     }
 
     internal static void Remove(nint hwnd) => SetWindowDisplayAffinity(hwnd, WDA_NONE);
+
+    internal static bool ShouldApply(bool running, bool enabled) => running && enabled;
 }

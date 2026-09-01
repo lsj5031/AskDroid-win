@@ -20,14 +20,17 @@ internal static class AnswerArchive
         string answer,
         IReadOnlyList<AttachedImage>? images,
         string? model,
-        double durationSeconds)
+        double durationSeconds,
+        string? defaultFolderOverride = null)
     {
         if (string.IsNullOrWhiteSpace(answer))
             return null;
 
         try
         {
-            var folder = string.IsNullOrWhiteSpace(archiveFolder) ? DefaultFolder : archiveFolder.Trim();
+            var folder = string.IsNullOrWhiteSpace(archiveFolder)
+                ? (defaultFolderOverride ?? DefaultFolder)
+                : archiveFolder.Trim();
             Directory.CreateDirectory(folder);
 
             var stem = "droid-" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");

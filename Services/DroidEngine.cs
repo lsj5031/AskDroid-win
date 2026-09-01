@@ -15,11 +15,14 @@ internal sealed record TokenUsage(int? InputTokens, int? OutputTokens)
     public string? Summary =>
         (InputTokens, OutputTokens) switch
         {
-            ({ } input, { } output) => $"{input} in · {output} out",
-            ({ } input, null) => $"{input} in",
-            (null, { } output) => $"{output} out",
+            ({ } input, { } output) => $"{Compact(input)} in · {Compact(output)} out",
+            ({ } input, null) => $"{Compact(input)} in",
+            (null, { } output) => $"{Compact(output)} out",
             _ => null,
         };
+
+    private static string Compact(int value) =>
+        value >= 1000 ? $"{value / 1000.0:0.#}k" : value.ToString();
 }
 
 internal sealed record DroidRunRequest
@@ -58,19 +61,31 @@ internal sealed class DroidEngine : IDisposable
     private CancellationTokenSource? _timeouts;
     private readonly Stopwatch _stopwatch = new();
 
-    private string _answer = string.Empty;
+    private readonly StringBuilder _answerBuilder = new();
     private string? _model;
     private TokenUsage? _tokens;
     private string? _error; // first error wins, like the original
     private bool _initialized;
     private bool _finished;
+    private bool _cancelled; // set by Cancel() so the HUD can show “Cancelled”
 
     /// <summary>Raised on background threads; marshal to the UI thread in handlers.</summary>
     public event Action<string>? Activity;
     public event Action<string>? TextDelta;
+    public event Action<string>? ThinkingDelta;
+    public event Action<string>? ToolOutput;
     public event Action<TokenUsage>? TokensChanged;
     public event Action<DroidRunResult>? Completed;
     public event Action<string>? Failed;
+
+    public DroidEngine()
+    {
+    }
+
+    internal DroidEngine(Process process)
+    {
+        _process = process;
+    }
 
     public async Task RunAsync(DroidRunRequest request)
     {
@@ -169,25 +184,35 @@ internal sealed class DroidEngine : IDisposable
             // Reader loops report their own failures.
         }
 
+        string? failure = null;
+        var shouldComplete = false;
         lock (_stateLock)
         {
             if (_finished)
                 return;
+
+            // Claim the terminal state before inspecting the exit result.
+            // Cancel() cannot win after this point, so completion and cancel
+            // cannot race into archival.
+            _finished = true;
+            if (_cancelled)
+                failure = "Cancelled";
+            else if (_error is { } error)
+                failure = error;
+            else if (exitCode != 0)
+                failure = $"Droid exited with code {exitCode}.";
+            else
+                shouldComplete = true;
         }
 
-        if (_error is { } error)
+        if (failure is not null)
         {
-            Failed?.Invoke(error);
+            Failed?.Invoke(failure);
             return;
         }
 
-        if (exitCode != 0)
-        {
-            Failed?.Invoke($"Droid exited with code {exitCode}.");
-            return;
-        }
-
-        EmitCompletion(durationMsOverride: null);
+        if (shouldComplete)
+            EmitCompletion(durationMsOverride: null);
     }
 
     // ── Output handling ──────────────────────────────────────────────────
@@ -254,10 +279,10 @@ internal sealed class DroidEngine : IDisposable
             if (root.ValueKind != JsonValueKind.Object)
                 return;
 
-            var method = GetString(root, "method");
+            var method = DroidProtocol.GetString(root, "method");
 
             // Permission prompts are auto-declined, like the original.
-            if (method == "droid.request_permission" && TryGetId(root, out var permissionId))
+            if (method == "droid.request_permission" && DroidProtocol.TryGetId(root, out var permissionId))
             {
                 SendResponse(permissionId, new Dictionary<string, object?>
                 {
@@ -266,7 +291,7 @@ internal sealed class DroidEngine : IDisposable
                 return;
             }
 
-            if (method == "droid.ask_user" && TryGetId(root, out var askId))
+            if (method == "droid.ask_user" && DroidProtocol.TryGetId(root, out var askId))
             {
                 SendResponse(askId, new Dictionary<string, object?>
                 {
@@ -279,11 +304,11 @@ internal sealed class DroidEngine : IDisposable
             if (root.TryGetProperty("error", out var errorElement) &&
                 errorElement.ValueKind == JsonValueKind.Object)
             {
-                MarkError(GetString(errorElement, "message") ?? "Droid request failed.");
+                MarkError(DroidProtocol.GetString(errorElement, "message") ?? "Droid request failed.");
                 return;
             }
 
-            if (TryGetId(root, out var id) && id == "1")
+            if (DroidProtocol.TryGetId(root, out var id) && id == "1")
             {
                 lock (_stateLock)
                 {
@@ -301,7 +326,7 @@ internal sealed class DroidEngine : IDisposable
                 return;
             }
 
-            if (TryGetId(root, out var secondId) && secondId == "2")
+            if (DroidProtocol.TryGetId(root, out var secondId) && secondId == "2")
             {
                 Activity?.Invoke("Droid is working…");
                 return;
@@ -319,132 +344,84 @@ internal sealed class DroidEngine : IDisposable
         }
     }
 
-    private void HandleNotification(JsonElement root)
+    internal void HandleNotification(JsonElement root)
     {
-        // The payload is params.notification / params.event / params / the message itself.
-        var parameters = root;
-        if (root.TryGetProperty("params", out var paramsElement) && paramsElement.ValueKind == JsonValueKind.Object)
-            parameters = paramsElement;
-
-        var payload = parameters;
-        if (parameters.TryGetProperty("notification", out var notification) &&
-            notification.ValueKind == JsonValueKind.Object)
-            payload = notification;
-        else if (parameters.TryGetProperty("event", out var @event) &&
-                 @event.ValueKind == JsonValueKind.Object)
-            payload = @event;
-
-        var type = GetString(payload, "type");
-        if (type is null)
-            return;
-
-        switch (type)
+        // Pure classification lives in DroidProtocol (and is unit tested there);
+        // this method owns only the side effects on engine state and events.
+        switch (DroidProtocol.ClassifyNotification(root))
         {
-            case "assistant_text_delta":
-            case "assistant_message":
-            {
-                var text = GetString(payload, "textDelta") ?? GetString(payload, "text");
-                if (string.IsNullOrEmpty(text))
-                    break;
-
+            case DroidEvent.TextDelta({ } text) when !string.IsNullOrEmpty(text):
                 lock (_stateLock)
                 {
-                    if (_finished)
+                    if (_finished || _cancelled)
                         break;
-                    _answer += text;
+                    _answerBuilder.Append(text);
                 }
-
                 TextDelta?.Invoke(text);
                 break;
-            }
 
-            case "tool_call":
-                Activity?.Invoke(ActivityLabelFor(ToolName(payload)));
+            case DroidEvent.TextDelta:
+                break; // empty/null delta — drop it
+
+            case DroidEvent.ToolActivity(var label):
+                Activity?.Invoke(label);
                 break;
 
-            case "tool_progress_update":
-            case "tool_execution_heartbeat":
-            case "tool_execution_phase_changed":
-                Activity?.Invoke(ActivityLabelFor(GetString(payload, "toolName") ?? ToolName(payload)));
+            case DroidEvent.ThinkingText({ } text) when !string.IsNullOrEmpty(text):
+                ThinkingDelta?.Invoke(text);
                 break;
 
-            case "session_token_usage_changed":
-            {
-                if (payload.TryGetProperty("tokenUsage", out var usageElement) &&
-                    usageElement.ValueKind == JsonValueKind.Object &&
-                    ParseTokenUsage(usageElement) is { } usage)
+            case DroidEvent.ToolOutput({ } text) when !string.IsNullOrEmpty(text):
+                ToolOutput?.Invoke(text);
+                break;
+
+            case DroidEvent.Tokens(var usage):
+                lock (_stateLock)
                 {
-                    lock (_stateLock)
-                    {
-                        _tokens = usage;
-                    }
-                    TokensChanged?.Invoke(usage);
+                    _tokens = usage;
                 }
-                break;
-            }
-
-            case "droid_working_state_changed":
-                Activity?.Invoke(WorkingLabelFor(GetString(payload, "newState") ?? "working"));
+                TokensChanged?.Invoke(usage);
                 break;
 
-            case "error":
-                MarkError(GetString(payload, "message") ?? "Droid reported an error.");
+            case DroidEvent.WorkingState(var label):
+                Activity?.Invoke(label);
                 break;
 
-            case "agent_turn_completed":
-            {
-                double? durationMs = null;
-                if (payload.TryGetProperty("durationMs", out var durationElement) &&
-                    durationElement.ValueKind == JsonValueKind.Number &&
-                    durationElement.TryGetDouble(out var parsedMs))
-                {
-                    durationMs = parsedMs;
-                }
+            case DroidEvent.Error(var message):
+                MarkError(message);
+                break;
 
-                TokenUsage? usage = null;
-                if (payload.TryGetProperty("tokenUsage", out var usageElement) &&
-                    usageElement.ValueKind == JsonValueKind.Object)
-                {
-                    usage = ParseTokenUsage(usageElement);
-                }
-
+            case DroidEvent.Completed(var durationMs, var usage):
+                var cancelled = false;
                 lock (_stateLock)
                 {
                     if (_finished)
                         break;
                     _finished = true;
+                    cancelled = _cancelled;
                     if (usage is not null)
                         _tokens = usage;
                 }
-
-                EmitCompletion(durationMs);
+                if (cancelled)
+                {
+                    Failed?.Invoke("Cancelled");
+                    TryKill();
+                }
+                else
+                {
+                    EmitCompletion(durationMs);
+                }
                 break;
-            }
 
-            // thinking_text_delta, tool_result, mcp_status_changed, settings_updated,
-            // hook_execution_*, create_message: noise for this HUD, like the
-            // original's ignored cases.
+            case DroidEvent.Ignored:
+            default:
+                break; // thinking_text_delta, tool_result, mcp_status_changed, etc.
         }
     }
 
     private void ExtractModel(JsonElement result)
     {
-        string? model = null;
-        if (result.TryGetProperty("session", out var session) && session.ValueKind == JsonValueKind.Object &&
-            session.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Object)
-        {
-            model = GetString(settings, "modelId");
-        }
-
-        if (model is null &&
-            result.TryGetProperty("settings", out var topSettings) &&
-            topSettings.ValueKind == JsonValueKind.Object)
-        {
-            model = GetString(topSettings, "modelId");
-        }
-
-        model ??= GetString(result, "modelId");
-
+        var model = DroidProtocol.ExtractModel(result);
         if (model is not null)
         {
             lock (_stateLock)
@@ -464,7 +441,7 @@ internal sealed class DroidEngine : IDisposable
             _finished = true;
             result = new DroidRunResult
             {
-                Text = _answer,
+                Text = _answerBuilder.ToString(),
                 Model = _model,
                 DurationSeconds = durationMsOverride / 1000.0 ?? _stopwatch.Elapsed.TotalSeconds,
                 TokenUsage = _tokens,
@@ -575,10 +552,10 @@ internal sealed class DroidEngine : IDisposable
         if (!string.IsNullOrWhiteSpace(settings.Model))
             parameters["modelId"] = settings.Model.Trim();
 
-        if (ProtocolValue(settings.Reasoning) is { } reasoning)
+        if (DroidProtocol.ProtocolValue(settings.Reasoning) is { } reasoning)
             parameters["reasoningEffort"] = reasoning;
 
-        if (ProtocolValue(settings.Autonomy) is { } autonomy)
+        if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
             parameters["autonomyLevel"] = autonomy;
 
         return parameters;
@@ -610,7 +587,7 @@ internal sealed class DroidEngine : IDisposable
     {
         // Session settings come from JSON-RPC; the flags are passed too because
         // the original does and droid validates them either way.
-        if (ProtocolValue(settings.Autonomy) is { } autonomy)
+        if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
         {
             info.ArgumentList.Add("--auto");
             info.ArgumentList.Add(autonomy);
@@ -622,91 +599,11 @@ internal sealed class DroidEngine : IDisposable
             info.ArgumentList.Add(settings.Model.Trim());
         }
 
-        if (ProtocolValue(settings.Reasoning) is { } reasoning)
+        if (DroidProtocol.ProtocolValue(settings.Reasoning) is { } reasoning)
         {
             info.ArgumentList.Add("--reasoning-effort");
             info.ArgumentList.Add(reasoning);
         }
-    }
-
-    private static string? ProtocolValue(string value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
-
-    // ── Label + payload helpers ──────────────────────────────────────────
-
-    private static string ActivityLabelFor(string toolName) => toolName.ToLowerInvariant() switch
-    {
-        "read" or "readfile" or "read_file" => "Reading files…",
-        "grep" or "rg" or "search" => "Searching…",
-        "glob" or "ls" or "list" => "Listing files…",
-        "execute" or "execute-cli" or "bash" or "shell" => "Running a command…",
-        "applypatch" or "apply_patch" or "edit" => "Editing…",
-        _ => string.IsNullOrEmpty(toolName) ? "Working…" : $"Using {toolName}…",
-    };
-
-    private static string WorkingLabelFor(string state) => state.ToLowerInvariant() switch
-    {
-        "thinking" => "Thinking…",
-        "generating" => "Writing…",
-        "executing" or "working" => "Working…",
-        "idle" => "Ready",
-        _ => string.Join(string.Empty, state.Replace('_', ' ').Select(char.ToUpper)) + "…",
-    };
-
-    private static string ToolName(JsonElement payload)
-    {
-        var direct = GetString(payload, "name");
-        if (direct is not null)
-            return direct;
-
-        if (payload.TryGetProperty("toolUse", out var toolUse) && toolUse.ValueKind == JsonValueKind.Object)
-        {
-            var nested = GetString(toolUse, "name");
-            if (nested is not null)
-                return nested;
-        }
-
-        return "tool";
-    }
-
-    private static TokenUsage? ParseTokenUsage(JsonElement usage)
-    {
-        int? input = IntOrNull(usage, "inputTokens") ?? IntOrNull(usage, "input");
-        int? output = IntOrNull(usage, "outputTokens") ?? IntOrNull(usage, "output");
-        return input is null && output is null ? null : new TokenUsage(input, output);
-    }
-
-    private static int? IntOrNull(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) &&
-        value.ValueKind == JsonValueKind.Number &&
-        value.TryGetInt32(out var parsed)
-            ? parsed
-            : null;
-
-    private static string? GetString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static bool TryGetId(JsonElement root, out string id)
-    {
-        if (root.TryGetProperty("id", out var value))
-        {
-            if (value.ValueKind == JsonValueKind.String)
-            {
-                id = value.GetString() ?? string.Empty;
-                return true;
-            }
-
-            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var numeric))
-            {
-                id = numeric.ToString();
-                return true;
-            }
-        }
-
-        id = string.Empty;
-        return false;
     }
 
     private void TryKill()
@@ -720,6 +617,24 @@ internal sealed class DroidEngine : IDisposable
         {
             // Already gone or already dead.
         }
+    }
+
+    /// <summary>
+    /// Requests an in-flight turn to stop: cancels the timeout guards, records
+    /// that this was a user cancellation (so the HUD shows “Cancelled” rather
+    /// than a kill-derived error), and kills the CLI's process tree. The run
+    /// loop then unblocks via WaitForExitAsync and raises the usual events.
+    /// </summary>
+    public void Cancel()
+    {
+        lock (_stateLock)
+        {
+            if (_finished)
+                return;
+            _cancelled = true;
+        }
+        _timeouts?.Cancel();
+        TryKill();
     }
 
     public void Dispose()

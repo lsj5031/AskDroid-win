@@ -48,34 +48,53 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <Border
                     x:Name="PreviewBorder"
-                    Grid.ColumnSpan="2"
+                    Grid.ColumnSpan="3"
                     Background="{StaticResource FieldBrush}"
                     BorderBrush="{StaticResource FieldBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="10"
                     Padding="6"
                     Margin="0,0,0,8"
+                    MaxHeight="170"
                     Visibility="Collapsed">
                     <Grid>
-                        <Image x:Name="PreviewImage" MaxHeight="120" Stretch="Uniform" />
+                        <StackPanel>
+                            <Image x:Name="PreviewImage" MaxHeight="140" Stretch="Uniform" />
+                            <TextBlock
+                                x:Name="PreviewInfoTextBlock"
+                                Margin="4,6,4,0"
+                                Foreground="{StaticResource DimBrush}"
+                                FontSize="11"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                         <Button
                             x:Name="RemoveImageButton"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Top"
                             Width="28"
                             Height="28"
+                            Padding="0"
+                            FontSize="19"
+                            FontWeight="SemiBold"
                             ToolTip="Remove image"
                             AutomationProperties.Name="Remove image">
-                            <Path
-                                Data="M 0,0 L 10,10 M 10,0 L 0,10"
-                                Stroke="#FF1B2635"
-                                StrokeThickness="1.5"
-                                StrokeStartLineCap="Round"
-                                StrokeEndLineCap="Round" />
+                            <Grid Width="14" Height="14">
+                                <Line X1="2" Y1="2" X2="12" Y2="12"
+                                      Stroke="{StaticResource TextBrush}"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                                <Line X1="12" Y1="2" X2="2" Y2="12"
+                                      Stroke="{StaticResource TextBrush}"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Grid>
                         </Button>
                     </Grid>
                 </Border>
@@ -87,36 +106,136 @@
                     VerticalScrollBarVisibility="Auto"
                     VerticalContentAlignment="Top"
                     AcceptsReturn="True" />
-                <Button x:Name="AskButton" Grid.Row="1" Grid.Column="1" Margin="8,0,0,0" Content="Ask" ToolTip="Ctrl+Enter" />
+                <Button
+                    x:Name="AttachButton"
+                    Grid.Row="1"
+                    Grid.Column="1"
+                    Margin="8,0,0,0"
+                    MinWidth="74"
+                    Content="Attach"
+                    ToolTip="Choose an image file"
+                    AutomationProperties.Name="Attach an image" />
+                <Button
+                    x:Name="AskButton"
+                    Grid.Row="1"
+                    Grid.Column="2"
+                    Margin="8,0,0,0"
+                    MinWidth="64"
+                    Style="{StaticResource PrimaryButton}"
+                    Content="Ask"
+                    ToolTip="Ctrl+Enter" />
             </Grid>
 
             <!-- Answer area -->
             <Border
                 Grid.Row="1"
-                MaxHeight="320"
+                MaxHeight="420"
                 Margin="0,0,0,12"
                 Background="{StaticResource FieldBrush}"
                 BorderBrush="{StaticResource FieldBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="10">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14,12">
-                    <TextBlock
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <RichTextBox
                         x:Name="AnswerTextBlock"
-                        Text="The answer streams here while Droid works."
-                        TextWrapping="Wrap"
-                        FontSize="14"
-                        LineHeight="21"
+                        IsReadOnly="True"
+                        BorderThickness="0"
+                        Background="Transparent"
                         Foreground="{StaticResource TextBrush}"
-                        Typography.NumeralAlignment="Tabular" />
-                </ScrollViewer>
+                        FontFamily="{StaticResource UiFontFamily}"
+                        FontSize="14"
+                        Padding="14,12"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled"
+                        IsDocumentEnabled="False"
+                        AutomationProperties.Name="Droid answer" />
+                    <Expander
+                        x:Name="ActivityExpander"
+                        Grid.Row="1"
+                        Margin="12,0,12,10"
+                        Header="Activity"
+                        IsExpanded="True"
+                        Visibility="Collapsed"
+                        Foreground="{StaticResource DimBrush}"
+                        FontSize="12">
+                        <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="4,4,4,0">
+                                <TextBlock
+                                    x:Name="ActivityTextBlock"
+                                    Foreground="{StaticResource DimBrush}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="ThinkingTextBlock"
+                                    Margin="0,6,0,0"
+                                    Foreground="{StaticResource DimBrush}"
+                                    TextWrapping="Wrap"
+                                    FontStyle="Italic" />
+                                <TextBlock
+                                    x:Name="ToolOutputTextBlock"
+                                    Margin="0,6,0,0"
+                                    Foreground="{StaticResource DimBrush}"
+                                    FontFamily="{StaticResource CodeFontFamily}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Expander>
+                </Grid>
             </Border>
 
             <!-- Status bar: status text + completion actions + settings -->
-            <DockPanel Grid.Row="2" LastChildFill="True">
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="StatusTextBlock"
+                    Grid.Column="0"
+                    VerticalAlignment="Center"
+                    Foreground="{StaticResource StatusBrush}"
+                    FontFamily="{StaticResource UiFontFamily}"
+                    FontSize="12"
+                    TextTrimming="CharacterEllipsis"
+                    Typography.NumeralAlignment="Tabular" />
                 <Button
-                    DockPanel.Dock="Right"
-                    x:Name="GearButton"
+                    x:Name="CopyButton"
+                    Grid.Column="1"
+                    MinWidth="64"
+                    MinHeight="34"
                     Margin="8,0,0,0"
+                    Content="Copy"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Name="OpenFileButton"
+                    Grid.Column="2"
+                    MinWidth="96"
+                    MinHeight="34"
+                    Margin="8,0,0,0"
+                    Content="Open file"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Name="CancelButton"
+                    Grid.Column="3"
+                    MinWidth="76"
+                    MinHeight="34"
+                    Margin="8,0,0,0"
+                    Content="Cancel"
+                    Visibility="Collapsed"
+                    ToolTip="Abort the running turn"
+                    AutomationProperties.Name="Cancel the running turn" />
+                <Button
+                    x:Name="GearButton"
+                    Grid.Column="4"
+                    Margin="8,0,0,0"
+                    MinWidth="44"
+                    MinHeight="34"
                     ToolTip="Open settings"
                     AutomationProperties.Name="Open settings">
                     <Canvas Width="14" Height="14">
@@ -128,14 +247,7 @@
                         <Ellipse Canvas.Left="3" Canvas.Top="9" Width="4" Height="4" Fill="#FFF5F7FA" Stroke="#FF1B2635" StrokeThickness="1.5" />
                     </Canvas>
                 </Button>
-                <Button DockPanel.Dock="Right" x:Name="OpenFileButton" Margin="8,0,0,0" Content="Open file" Visibility="Collapsed" />
-                <Button DockPanel.Dock="Right" x:Name="CopyButton" Content="Copy" Visibility="Collapsed" />
-                <TextBlock
-                    x:Name="StatusTextBlock"
-                    Foreground="{StaticResource StatusBrush}"
-                    FontSize="12"
-                    Typography.NumeralAlignment="Tabular" />
-            </DockPanel>
+            </Grid>
         </Grid>
     </Border>
 </Window>

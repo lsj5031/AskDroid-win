@@ -117,13 +117,27 @@ public partial class App : Application
     private void ReloadFromSettings()
     {
         var loaded = AppSettingsService.Load();
-        _hotkey?.TryRegister(loaded.Hotkey);
-        if (_hud is not null)
-            _hud.Topmost = loaded.Topmost;
+
+        // Surface a conflicting hotkey instead of silently going hotkey-dead.
+        if (_hotkey is not null && !_hotkey.TryRegister(loaded.Hotkey))
+        {
+            MessageBox.Show(
+                $"Could not register the global hotkey \"{loaded.Hotkey}\". " +
+                "Another app may own it — pick a different combo in Settings.",
+                "AskDroid", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        // Push the full settings into the HUD so model/reasoning/autonomy/path
+        // changes reach the next run, not just Topmost.
+        _hud?.ReloadSettings();
+        _hud?.ReconcileScreenShield();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Dispose the HUD (and thus any in-flight engine) before the tray/mutex
+        // so a quit mid-run kills droid's child process tree instead of orphaning it.
+        _hud?.Shutdown();
         _hotkey?.Dispose();
         _tray?.Dispose();
         _mutex?.Dispose();

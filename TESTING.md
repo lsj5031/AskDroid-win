@@ -7,7 +7,7 @@ early checks are cheap and isolate failures in later ones.
 ## 0. Prerequisites
 
 - Windows 10 2004+ (for `WDA_EXCLUDEFROMCAPTURE`; older builds skip the shield gracefully)
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (`dotnet --version` ≥ 8)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (`dotnet --version` ≥ 10)
 - `droid` CLI installed and signed in: `droid exec "Reply OK"` works in a terminal
 - Know which account/credits the test runs bill — the probe and any real question make small model calls
 
@@ -19,6 +19,23 @@ dotnet build -c Release
 ```
 
 Expected: **0 errors, 0 warnings**. A warning here is a regression — file it, don't ignore it.
+
+## 1b. Automated tests
+
+```powershell
+dotnet test AskDroid.Tests/AskDroid.Tests.csproj -c Release
+```
+
+Expected: all green. These cover the pure JSON-RPC notification parser
+(`DroidProtocol`), answer archive persistence, the `BinaryDiscovery` path
+search, image media-type/dimension limits, cancellation completion guards,
+hotkey replacement state, attachment versioning, shield policy, and streamed
+delta batching — no UI, no CLI, no model calls. They
+are a fast first gate; anything they cover does not need re-checking by hand
+unless the test itself changes.
+
+The same Release build and test commands run on every push and pull request
+through `.github/workflows/ci.yml`.
 
 ## 2. Verify the protocol (no UI)
 
@@ -75,21 +92,24 @@ from top-center; the tray shows the AskDroid icon (not the generic app icon).
 | 1 | Press **Ctrl+Alt+D** from any app | HUD appears, composer focused |
 | 2 | Press it again (HUD focused) | HUD hides; repeat to bring back |
 | 3 | Type "What is 2+2? One character." → **Ctrl+Enter** | Status cycles through activity labels (Opening a Droid session… / Sending your question… / Thinking…), elapsed timer ticks, token usage appears (`N in · N out`) |
-| 4 | Watch the answer area | Answer streams in token by token — text should *grow mid-word*, not arrive line by line |
+| 4 | Watch the answer area | Markdown formatting renders while the answer streams; text should *grow mid-word*, not arrive line by line |
 | 5 | On completion | **Copy** and **Open file** buttons appear; status reads `Done in Ns · N in · N out · saved` |
 | 6 | Click **Copy** | Clipboard holds the full answer |
 | 7 | Click **Open file** | The archived Markdown opens; verify `%APPDATA%\AskDroid\answers\droid-<date>.md` contains prompt, answer, a `*model · Ns*` footer |
+| 8 | Start a slow question, then click **Cancel** | The **Cancel** button (visible only while running) disappears; status reads `Cancelled`; the `droid` process tree is gone (Task Manager); the pill, if up, reads `Cancelled`; **Copy**/**Open file** do not appear for a cancelled turn |
+| 9 | Start a question that searches or edits files | The Activity panel shows the current work and tool output; Thinking and Activity can be collapsed after completion |
 
 ## 5. Images through the UI
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Screenshot something (**Win+Shift+S**) → **Ctrl+V** in composer | Thumbnail preview with a × button appears |
+| 1 | Click **Attach** and choose an image, or screenshot something (**Win+Shift+S**) → **Ctrl+V** in composer | Status briefly reads "Attaching image…" then a thumbnail preview with a × button appears |
 | 2 | Ctrl+Enter: "What single color fills this image? One word." | Answer names the color — same proof as probe 2c, but through paste |
 | 3 | Open the archived `.md` | References a sibling `droid-<date>-1.png` that exists and matches the pasted image |
-| 4 | Drag-drop a `.png`/`.jpg` file onto the HUD | Preview appears; source file is not locked (delete it while the preview shows) |
+| 4 | Drag-drop a `.png`/`.jpg` file onto the HUD | Preview appears; source file is not locked (delete it while the preview shows); the UI never freezes during load |
 | 5 | Drag-drop a `.txt` file | Status shows "That file is not a supported image", no crash |
-| 6 | Click the × on the preview | Preview clears; asking without text nudges the composer instead of running |
+| 6 | Drag-drop an image larger than 12 MB, 8192 px on either side, or 24 megapixels decoded | Status identifies the `12 MB / 24 MP limit`, no freeze or OOM |
+| 7 | Click the × on the preview | Preview clears; asking without text nudges the composer instead of running |
 
 ## 6. Pill mode (Esc mid-run)
 
@@ -125,11 +145,13 @@ present, and Ctrl+Alt+D reveals the HUD. This is what a login launch does.
 - **Settings persistence**: toggle everything, Save, quit, relaunch → all values round-trip via `%APPDATA%\AskDroid\settings.json`.
 - **Reduced motion**: with Windows animation effects off, entrance/pulse animations are skipped — no broken half-states.
 - **High-DPI**: at 150%+ scaling the HUD stays top-center and sharp; the tray icon uses the 32px frame (no blur).
+- **Markdown and activity**: headings, emphasis, lists, inline/code blocks, thinking text, and tool output are rendered or shown in their dedicated surfaces rather than as raw protocol text.
 
 ## 10. Known limitations (expected, not bugs)
 
 - One image per question (original supports several) — protocol layer is list-ready.
 - No thinking/tool-result log pane; activity shows in the status line only.
+- Streaming deltas are coalesced and rendered at most about 30 times per second; very long answers still share one `TextBlock`.
 - Autonomy defaults to **high** like the original — runs are scoped to the sandboxed working directory, but that's a deliberate product decision to be aware of.
 
 ## Reporting

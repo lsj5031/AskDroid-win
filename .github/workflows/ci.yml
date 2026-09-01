@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore
+        run: dotnet restore AskDroid.Tests/AskDroid.Tests.csproj
+      - name: Build
+        run: dotnet build AskDroid.Tests/AskDroid.Tests.csproj --configuration Release --no-restore -p:WarningsAsErrors=true
+      - name: Test
+        run: dotnet test AskDroid.Tests/AskDroid.Tests.csproj --configuration Release --no-build

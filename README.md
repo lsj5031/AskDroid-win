@@ -5,8 +5,9 @@ keyboard shortcut, type a question, and get the answer in a lightweight window a
 the top of your screen.
 
 Answers can stream while they are being generated, and completed answers are saved
-as Markdown files. You can also attach an image by pasting it or dragging an image
-file into the window.
+as Markdown files and rendered in the answer panel. While Droid works, the Activity
+panel can show thinking text and tool output. You can also attach an image by
+pasting it, using **Attach**, or dragging an image file into the window.
 
 ## What you need
 
@@ -19,7 +20,7 @@ Before starting AskDroid, install and sign in to the `droid` CLI:
    droid exec "Reply with the word OK."
    ```
 
-3. Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) or a
+3. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or a
    newer .NET SDK.
 
 AskDroid is intended for Windows 10 version 2004 or newer.
@@ -35,8 +36,10 @@ dotnet publish -c Release -r win-x64 --self-contained false `
 Start-Process .\dist\AskDroid.exe
 ```
 
-The app starts in the notification area. It does not open a normal window until
-you use the hotkey.
+The app starts in the notification area. A normal launch also drops the HUD in
+from the top of the screen so you can ask a question right away; press the
+hotkey to bring it back after hiding it. Login launches (and the `/hidden` flag
+described below) stay hidden until the hotkey is pressed.
 
 If you are working from the source code and only want to run it during development,
 use:
@@ -61,6 +64,10 @@ file** to open the saved Markdown file.
 Press `Esc` while a question is running to hide the full window. The question
 continues in the background, and a small status pill remains at the top of the
 screen. Click the pill or press the hotkey to reopen the answer.
+
+To stop a question before it finishes, click **Cancel** in the status bar. This
+aborts the turn and ends the underlying `droid` process; the status reads
+`Cancelled` and the (partial) answer is not archived.
 
 Press `Esc` while AskDroid is idle to hide the window. You can also use the
 AskDroid icon in the notification area. Right-click it for **Toggle HUD**,
@@ -128,8 +135,15 @@ Completed answers are saved by default in:
 ```
 
 Set another folder if you want to keep the archive elsewhere. Each answer is saved
-as a file named like `droid-2026-09-01-143015.md`. Attached images use matching
-names with an additional number, such as `droid-2026-09-01-143015-1.png`.
+as a file named like `droid-2026-09-01_14-30-15.md`. Attached images use matching
+names with an additional number, such as `droid-2026-09-01_14-30-15-1.png`.
+
+### Attach an image
+
+Use the **Attach** button beside the prompt to choose a PNG, JPEG, GIF, BMP, or
+WebP file. You can also paste an image with **Ctrl+V** while the prompt is focused,
+or drag an image file onto the HUD. An image preview appears before you ask the
+question; use the × button to remove it.
 
 ### Other options
 

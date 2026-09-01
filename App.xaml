@@ -11,10 +11,16 @@
         <SolidColorBrush x:Key="TextBrush" Color="#FF1B2635" />
         <SolidColorBrush x:Key="DimBrush" Color="#FF5B6B82" />
         <SolidColorBrush x:Key="AccentBrush" Color="#FF3A66D9" />
+        <SolidColorBrush x:Key="AskBrush" Color="#FFF59E0B" />
+        <SolidColorBrush x:Key="AskHoverBrush" Color="#FFD97706" />
+        <SolidColorBrush x:Key="AskPressedBrush" Color="#FFB45309" />
+        <SolidColorBrush x:Key="AskTextBrush" Color="#FF111827" />
         <SolidColorBrush x:Key="HoverBrush" Color="#1F3A66D9" />
         <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFFFF" />
         <SolidColorBrush x:Key="FieldBorderBrush" Color="#2E0F1720" />
         <SolidColorBrush x:Key="StatusBrush" Color="#FF5B6B82" />
+        <FontFamily x:Key="UiFontFamily">Segoe UI Variable, Segoe UI</FontFamily>
+        <FontFamily x:Key="CodeFontFamily">Cascadia Mono, Consolas</FontFamily>
 
         <!-- Floating panels: elevation is declared by the shadow alone. -->
         <Style x:Key="PanelStyle" TargetType="Border">
@@ -31,6 +37,7 @@
             <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
             <Setter Property="Padding" Value="10,8" />
             <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Style.Triggers>
                 <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -46,6 +53,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="12,6" />
             <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -67,8 +75,50 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="#333A66D9" />
                             </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                <Setter TargetName="bd" Property="BorderThickness" Value="2" />
+                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Background" Value="{StaticResource AskBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource AskTextBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="BorderBrush" Value="{StaticResource AskHoverBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource AskHoverBrush}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AskHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource AskPressedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource TextBrush}" />
+                                <Setter TargetName="bd" Property="BorderThickness" Value="2" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
