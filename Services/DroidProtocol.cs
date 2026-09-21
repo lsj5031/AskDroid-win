@@ -73,6 +73,7 @@ internal static class DroidProtocol
                 new DroidEvent.Error(GetString(payload, "message") ?? "Droid reported an error."),
 
             "agent_turn_completed" => new DroidEvent.Completed(
+                Reason: GetString(payload, "reason"),
                 DurationMs: TryGetDouble(payload, "durationMs"),
                 Usage: payload.TryGetProperty("tokenUsage", out var tu) &&
                             tu.ValueKind == JsonValueKind.Object
@@ -209,6 +210,30 @@ internal static class DroidProtocol
 
     public static string? ProtocolValue(string value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+
+    public static string? ReasoningValue(string? value)
+    {
+        var normalized = value?.Trim().ToLowerInvariant();
+        return normalized is "low" or "medium" or "high" ? normalized : null;
+    }
+
+    public static string? TryParseSessionTitle(JsonElement root)
+    {
+        var parameters = root;
+        if (root.TryGetProperty("params", out var paramsElement) && paramsElement.ValueKind == JsonValueKind.Object)
+            parameters = paramsElement;
+        var payload = parameters;
+        if (parameters.TryGetProperty("notification", out var notification) &&
+            notification.ValueKind == JsonValueKind.Object)
+            payload = notification;
+        else if (parameters.TryGetProperty("event", out var @event) &&
+                 @event.ValueKind == JsonValueKind.Object)
+            payload = @event;
+
+        if (GetString(payload, "type") != "session_title_updated")
+            return null;
+        return GetString(payload, "title") ?? GetString(payload, "sessionTitle");
+    }
 }
 
 /// <summary>A discriminated result of classifying one JSON-RPC notification.</summary>
@@ -230,5 +255,5 @@ internal abstract record DroidEvent
     public sealed record WorkingState(string Label) : DroidEvent;
     public sealed record Error(string Message) : DroidEvent;
 
-    public sealed record Completed(double? DurationMs, TokenUsage? Usage) : DroidEvent;
+    public sealed record Completed(string? Reason, double? DurationMs, TokenUsage? Usage) : DroidEvent;
 }

@@ -6,7 +6,9 @@ namespace AskDroid.Services;
 internal sealed class AppSettings
 {
     public string Hotkey { get; set; } = "Ctrl+Alt+D";
+    public string Engine { get; set; } = "pi";
     public string DroidPath { get; set; } = "";
+    public string PiPath { get; set; } = "";
 
     // "" = Droid's own default; model is a free-form id like "gpt-5.2" or "custom:…".
     public string Model { get; set; } = "";
@@ -20,6 +22,8 @@ internal sealed class AppSettings
     public string ArchiveFolder { get; set; } = "";
     public bool Shield { get; set; } = true;
     public bool Topmost { get; set; } = true;
+
+    public EngineKind SelectedEngine => EngineKindExtensions.Parse(Engine);
 
     public string ResolvedWorkingDirectory =>
         string.IsNullOrWhiteSpace(WorkingDirectory)

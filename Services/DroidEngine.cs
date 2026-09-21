@@ -391,7 +391,7 @@ internal sealed class DroidEngine : IDisposable
                 MarkError(message);
                 break;
 
-            case DroidEvent.Completed(var durationMs, var usage):
+            case DroidEvent.Completed(_, var durationMs, var usage):
                 var cancelled = false;
                 lock (_stateLock)
                 {
@@ -552,7 +552,7 @@ internal sealed class DroidEngine : IDisposable
         if (!string.IsNullOrWhiteSpace(settings.Model))
             parameters["modelId"] = settings.Model.Trim();
 
-        if (DroidProtocol.ProtocolValue(settings.Reasoning) is { } reasoning)
+        if (DroidProtocol.ReasoningValue(settings.Reasoning) is { } reasoning)
             parameters["reasoningEffort"] = reasoning;
 
         if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
@@ -599,7 +599,7 @@ internal sealed class DroidEngine : IDisposable
             info.ArgumentList.Add(settings.Model.Trim());
         }
 
-        if (DroidProtocol.ProtocolValue(settings.Reasoning) is { } reasoning)
+        if (DroidProtocol.ReasoningValue(settings.Reasoning) is { } reasoning)
         {
             info.ArgumentList.Add("--reasoning-effort");
             info.ArgumentList.Add(reasoning);
@@ -649,7 +649,9 @@ internal sealed class DroidEngine : IDisposable
 /// <summary>Finds the droid CLI: the settings path first, then PATH, then ~/.local/bin.</summary>
 internal static class BinaryDiscovery
 {
-    public static string? Resolve(string? overridePath)
+    public static string? Resolve(string? overridePath) => Resolve(EngineKind.Droid, overridePath);
+
+    public static string? Resolve(EngineKind engine, string? overridePath)
     {
         if (!string.IsNullOrWhiteSpace(overridePath))
         {
@@ -667,12 +669,18 @@ internal static class BinaryDiscovery
                 .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
 
-        candidates.Add(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin"));
+        candidates.AddRange(new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "mise", "shims"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "mise", "shims"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin"),
+        });
 
+        var binary = engine.BinaryName();
         foreach (var directory in candidates)
         {
-            foreach (var name in new[] { "droid.exe", "droid.cmd", "droid.bat", "droid" })
+            foreach (var name in new[] { $"{binary}.exe", $"{binary}.cmd", $"{binary}.bat", binary })
             {
                 var candidate = Path.Combine(directory, name);
                 if (File.Exists(candidate))
