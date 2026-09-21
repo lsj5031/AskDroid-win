@@ -1,14 +1,14 @@
 # AskDroid (Windows) — Test & Verify Guide
 
-Everything a reviewer needs to confirm the port works: build it, verify the protocol
-(it talks to your real `droid` CLI), then walk the UI. Work top to bottom — the
+Everything a reviewer needs to confirm the port works: build it, verify a protocol,
+then walk the UI. Work top to bottom — the
 early checks are cheap and isolate failures in later ones.
 
 ## 0. Prerequisites
 
 - Windows 10 2004+ (for `WDA_EXCLUDEFROMCAPTURE`; older builds skip the shield gracefully)
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (`dotnet --version` ≥ 10)
-- `droid` CLI installed and signed in: `droid exec "Reply OK"` works in a terminal
+- Pi or Droid CLI installed and signed in (test both for full parity)
 - Know which account/credits the test runs bill — the probe and any real question make small model calls
 
 ## 1. Build
@@ -26,18 +26,17 @@ Expected: **0 errors, 0 warnings**. A warning here is a regression — file it, 
 dotnet test AskDroid.Tests/AskDroid.Tests.csproj -c Release
 ```
 
-Expected: all green. These cover the pure JSON-RPC notification parser
-(`DroidProtocol`), answer archive persistence, the `BinaryDiscovery` path
-search, image media-type/dimension limits, cancellation completion guards,
-hotkey replacement state, attachment versioning, shield policy, and streamed
-delta batching — no UI, no CLI, no model calls. They
+Expected: all green. These cover both protocol parsers, persistent `.cmd` process
+reuse, living archive persistence, queue/image state, `BinaryDiscovery`, image
+limits, cancellation guards, hotkey replacement, attachment versioning, shield
+policy, and streamed delta batching. The fake Pi process makes no model calls. They
 are a fast first gate; anything they cover does not need re-checking by hand
 unless the test itself changes.
 
 The same Release build and test commands run on every push and pull request
 through `.github/workflows/ci.yml`.
 
-## 2. Verify the protocol (no UI)
+## 2. Verify the Droid protocol (no UI)
 
 `scripts/probe-protocol.ps1` performs the exact JSON-RPC exchange the engine sends
 (`initialize_session` → `add_user_message` → notifications → `agent_turn_completed`).
@@ -91,13 +90,15 @@ from top-center; the tray shows the AskDroid icon (not the generic app icon).
 |---|--------|----------|
 | 1 | Press **Ctrl+Alt+D** from any app | HUD appears, composer focused |
 | 2 | Press it again (HUD focused) | HUD hides; repeat to bring back |
-| 3 | Type "What is 2+2? One character." → **Ctrl+Enter** | Status cycles through activity labels (Opening a Droid session… / Sending your question… / Thinking…), elapsed timer ticks, token usage appears (`N in · N out`) |
+| 3 | Select Pi, type "What is 2+2? One character." → **Ctrl+Enter** | Status cycles through Pi activity labels, elapsed timer ticks, token usage appears when available |
 | 4 | Watch the answer area | Markdown formatting renders while the answer streams; text should *grow mid-word*, not arrive line by line |
 | 5 | On completion | **Copy** and **Open file** buttons appear; status reads `Done in Ns · N in · N out · saved` |
 | 6 | Click **Copy** | Clipboard holds the full answer |
-| 7 | Click **Open file** | The archived Markdown opens; verify `%APPDATA%\AskDroid\answers\droid-<date>.md` contains prompt, answer, a `*model · Ns*` footer |
-| 8 | Start a slow question, then click **Cancel** | The **Cancel** button (visible only while running) disappears; status reads `Cancelled`; the `droid` process tree is gone (Task Manager); the pill, if up, reads `Cancelled`; **Copy**/**Open file** do not appear for a cancelled turn |
-| 9 | Start a question that searches or edits files | The Activity panel shows the current work and tool output; Thinking and Activity can be collapsed after completion |
+| 7 | Click **Open file** | The archive contains engine/model metadata and `## Turn 1` |
+| 8 | Ask a follow-up | The prior turn collapses into the transcript; the answer uses prior context; the same Markdown file now contains `## Turn 2` |
+| 9 | Start a slow question, then click **Cancel** | Status reads `Interrupted`; ask another question and verify the same engine session remains usable |
+| 10 | While Pi streams, type a message and click **Steer** | A steering acknowledgement appears and Pi incorporates the message into the live turn |
+| 11 | While either engine streams, click **Queue** | The message appears as queued and auto-sends as the next turn, including an attached image |
 
 ## 5. Images through the UI
 
@@ -121,9 +122,10 @@ from top-center; the tray shows the AskDroid icon (not the generic app icon).
 ## 7. Settings (gear in the status bar, or tray right-click)
 
 - **Hotkey capture**: click the field, press e.g. `Ctrl+Alt+K` → Save → new combo works globally. Try a combo another app owns (e.g. `Ctrl+C`-like globals such as `Win+R` won't register) → the app warns instead of going hotkey-dead.
-- **Droid path**: set it blank, close droid from PATH, ask → still works (PATH + `~\.local\bin` discovery). Point it at a bogus path → status shows the recovery message "…set the droid path in Settings", no crash.
+- **Engine**: Pi is the default. Switch to Droid → the live session and transcript clear; the next turn starts with Droid.
+- **Paths**: blank finds `.exe`/`.cmd`/`.bat` on PATH, npm, mise, and local-bin locations. A bogus override produces the selected-engine recovery message.
 - **Working directory**: point it at an empty folder, ask "create a file named hello.txt" → the file appears in that folder, not anywhere else.
-- **Model / Reasoning / Autonomy**: set autonomy **Off (read-only)** and ask it to create a file → it must not create one (auto-declined permissions). Set model to `gpt-5.2`, run, and check the `.md` footer shows that model.
+- **Model / Reasoning / Autonomy**: Pi exposes the full reasoning set; Droid exposes Low/Medium/High and enables autonomy. Droid read-only must not create files.
 - **Archive folder**: point somewhere else → new answers land there.
 - **Shield**: enable, start a run, **Win+Shift+S** → the HUD/pill must be absent from the capture. (Shield applies during a run.)
 - **Launch at login**: enable, then run `Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run | Select AskDroid` → value is `"<exe path>" /hidden`.
@@ -150,7 +152,6 @@ present, and Ctrl+Alt+D reveals the HUD. This is what a login launch does.
 ## 10. Known limitations (expected, not bugs)
 
 - One image per question (original supports several) — protocol layer is list-ready.
-- No thinking/tool-result log pane; activity shows in the status line only.
 - Streaming deltas are coalesced and rendered at most about 30 times per second; very long answers still share one `TextBlock`.
 - Autonomy defaults to **high** like the original — runs are scoped to the sandboxed working directory, but that's a deliberate product decision to be aware of.
 

@@ -1,20 +1,22 @@
 # AskDroid for Windows
 
-AskDroid is a small Windows companion for the `droid` command-line tool. Press a
-keyboard shortcut, type a question, and get the answer in a lightweight window at
-the top of your screen.
+AskDroid is a small Windows companion for the Pi and Droid command-line tools.
+Press a keyboard shortcut, type a question, and continue a persistent conversation
+in a lightweight window at the top of your screen.
 
-Answers can stream while they are being generated, and completed answers are saved
-as Markdown files and rendered in the answer panel. While Droid works, the Activity
-panel can show thinking text and tool output. You can also attach an image by
-pasting it, using **Attach**, or dragging an image file into the window.
+Answers stream while they are generated. Prior turns remain in a collapsible
+transcript, context usage appears in the footer, and one living Markdown file is
+rewritten as the conversation grows. While an engine works, you can steer Pi's
+current turn or queue a follow-up for either engine. Images remain attached through
+queued and retried turns.
 
 ## What you need
 
-Before starting AskDroid, install and sign in to the `droid` CLI:
+Before starting AskDroid, install and sign in to at least one supported CLI:
 
-1. Install the `droid` CLI by following the [Factory documentation](https://docs.factory.ai/).
-2. Open PowerShell and confirm that it works:
+1. Install the [Pi CLI](https://pi.dev/docs/latest) (the default) or the
+   [Droid CLI](https://docs.factory.ai/droid-exec/overview).
+2. Open PowerShell and confirm that the selected CLI works. For Droid:
 
    ```powershell
    droid exec "Reply with the word OK."
@@ -56,7 +58,14 @@ dotnet run -c Release
 4. Read the answer as it appears.
 
 The status bar shows what AskDroid is doing, the elapsed time, and token usage when
-that information is available.
+that information is available. Ask another question after a turn finishes to keep
+the same engine context. Use **New** to clear the transcript and engine context.
+
+While a turn is running, the composer remains available:
+
+- With Pi, **Steer** injects the message into the live turn and **Queue** waits for
+  the next turn.
+- With Droid, **Queue** sends the message automatically after the current turn.
 
 When the answer is finished, use **Copy** to copy it to the clipboard or **Open
 file** to open the saved Markdown file.
@@ -66,8 +75,8 @@ continues in the background, and a small status pill remains at the top of the
 screen. Click the pill or press the hotkey to reopen the answer.
 
 To stop a question before it finishes, click **Cancel** in the status bar. This
-aborts the turn and ends the underlying `droid` process; the status reads
-`Cancelled` and the (partial) answer is not archived.
+interrupts only the current turn. The engine process and conversation remain open
+for the next question.
 
 Press `Esc` while AskDroid is idle to hide the window. You can also use the
 AskDroid icon in the notification area. Right-click it for **Toggle HUD**,
@@ -81,7 +90,7 @@ AskDroid supports one image per question.
 - Drag a `.png`, `.jpg`, `.jpeg`, `.gif`, or `.webp` file into the window.
 - Click the **X** on the image preview to remove the attachment.
 
-The image is sent to `droid` with the question. When the answer is archived, a
+The image is sent to the selected engine with the question. When the answer is archived, a
 copy of the image is saved next to the Markdown file.
 
 ## Change settings
@@ -95,32 +104,32 @@ Click the hotkey field and press a key combination containing `Ctrl`, `Alt`,
 `Shift`, or `Win`. AskDroid reports a conflict if another application already
 uses the combination.
 
-### Droid path
+### Engine and paths
 
-Leave this blank to let AskDroid find `droid` on your `PATH` or in
-`%USERPROFILE%\.local\bin`. Set a full path if the CLI is installed somewhere
-else.
+Choose **Pi** or **Droid**. Pi is the default. Leave the matching path blank to
+search `PATH`, `%APPDATA%\npm`, local mise shims, and
+`%USERPROFILE%\.local\bin`; otherwise set the full `.exe`, `.cmd`, or `.bat` path.
 
 ### Working directory
 
-This is the folder where `droid` runs. Leaving it blank uses:
+This is the folder where the selected engine runs. Leaving it blank uses:
 
 ```text
 %APPDATA%\AskDroid\workspace
 ```
 
-Using a dedicated folder is recommended. AskDroid passes this folder to `droid`
-as the working directory.
+Using a dedicated folder is recommended. AskDroid passes this folder to the CLI as
+the working directory.
 
 ### Model and reasoning
 
-Leave these blank to use the defaults from `droid`. You can enter a model such as
-`gpt-5.2` or `custom:my-model`, and choose the reasoning effort supported by your
-configuration.
+Leave these blank to use the selected engine's defaults. Pi supports `Off`,
+`Minimal`, `Low`, `Medium`, `High`, `X-High`, and `Max`; Droid supports `Low`,
+`Medium`, and `High`.
 
 ### Autonomy
 
-Autonomy controls whether `droid` may make changes or run commands. **Off
+Autonomy is Droid-only and controls whether it may make changes or run commands. **Off
 (read-only)** is the safest choice for simply asking questions. Higher levels
 allow more actions, but they remain scoped to the selected working directory.
 Permission requests are declined automatically, so AskDroid will not stop and wait
@@ -134,9 +143,10 @@ Completed answers are saved by default in:
 %APPDATA%\AskDroid\answers
 ```
 
-Set another folder if you want to keep the archive elsewhere. Each answer is saved
-as a file named like `droid-2026-09-01_14-30-15.md`. Attached images use matching
-names with an additional number, such as `droid-2026-09-01_14-30-15-1.png`.
+Set another folder if you want to keep the archive elsewhere. A conversation uses
+one title-derived file such as `pi-explain-request-correlation.md`; every completed
+turn rewrites it atomically. Images are numbered across the conversation, for
+example `pi-explain-request-correlation-2.png`.
 
 ### Attach an image
 
@@ -167,15 +177,14 @@ Settings are stored in:
 - Open Settings and choose a different hotkey if another application owns
   `Ctrl+Alt+D`.
 
-### AskDroid cannot find `droid`
+### AskDroid cannot find the selected engine
 
-Run `Get-Command droid` in PowerShell. If it cannot find the command, add the
-directory containing `droid.exe` or `droid.cmd` to your `PATH`, or set the full
-path in AskDroid Settings.
+Run `Get-Command pi` or `Get-Command droid` in PowerShell. If PowerShell cannot
+find it, add the CLI directory to `PATH` or set the full path in AskDroid Settings.
 
 ### The answer does not start
 
-Run this command in PowerShell to verify that the CLI is signed in:
+Run the selected CLI in PowerShell to verify that it is signed in. For Droid:
 
 ```powershell
 droid exec "Reply with the word OK."
