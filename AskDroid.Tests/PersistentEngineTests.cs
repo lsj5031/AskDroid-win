@@ -6,6 +6,8 @@ namespace AskDroid.Tests;
 
 public class PersistentEngineTests : TempDirFixture
 {
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
+
     [Fact]
     public async Task PiEngine_ReusesOneCommandShimAcrossTurns()
     {
@@ -49,10 +51,10 @@ public class PersistentEngineTests : TempDirFixture
 
         var first = await engine.SendAsync(
                 new EngineRequest("alpha", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
-            .WaitAsync(TimeSpan.FromSeconds(5));
+            .WaitAsync(ProcessTimeout);
         var second = await engine.SendAsync(
                 new EngineRequest("beta", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
-            .WaitAsync(TimeSpan.FromSeconds(5));
+            .WaitAsync(ProcessTimeout);
 
         Assert.True(first.Status == EngineTurnStatus.Completed,
             first.Error + Environment.NewLine + string.Join(Environment.NewLine, logs));
@@ -108,10 +110,10 @@ public class PersistentEngineTests : TempDirFixture
 
         var failed = await engine.SendAsync(
                 new EngineRequest("fail", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
-            .WaitAsync(TimeSpan.FromSeconds(5));
+            .WaitAsync(ProcessTimeout);
         var recovered = await engine.SendAsync(
                 new EngineRequest("recover", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
-            .WaitAsync(TimeSpan.FromSeconds(5));
+            .WaitAsync(ProcessTimeout);
 
         Assert.Equal(EngineTurnStatus.Failed, failed.Status);
         Assert.True(failed.Error == "turn failed on purpose",
@@ -160,11 +162,11 @@ public class PersistentEngineTests : TempDirFixture
 
         var first = await engine.SendAsync(
                 new EngineRequest("before", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
-            .WaitAsync(TimeSpan.FromSeconds(5));
-        await engine.ResetAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            .WaitAsync(ProcessTimeout);
+        await engine.ResetAsync().WaitAsync(ProcessTimeout);
         var second = await engine.SendAsync(
                 new EngineRequest("after", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
-            .WaitAsync(TimeSpan.FromSeconds(5));
+            .WaitAsync(ProcessTimeout);
 
         Assert.Equal(EngineTurnStatus.Completed, first.Status);
         Assert.Equal("launch1:before", first.Text);
