@@ -67,4 +67,33 @@ public class AnswerArchiveTests : TempDirFixture
         var path = AnswerArchive.Save(Folder, "q", "a", images: null, model: null, durationSeconds: 0);
         Assert.Equal(path, AnswerArchive.LastSavedFile);
     }
+
+    [Fact]
+    public void WriteConversation_RewritesOneFileAndNumbersImagesAcrossTurns()
+    {
+        var firstImage = new AttachedImage(new byte[] { 1 }, "image/png", "one.png");
+        var secondImage = new AttachedImage(new byte[] { 2 }, "image/jpeg", "two.jpg");
+        var started = new DateTimeOffset(2026, 9, 21, 10, 0, 0, TimeSpan.Zero);
+
+        var first = AnswerArchive.WriteConversation(
+            Folder, started,
+            [new ArchivedTurn("first", "one", [firstImage], "1.0s")],
+            "model-a", EngineKind.Pi, "A title / with symbols");
+        var second = AnswerArchive.WriteConversation(
+            Folder, started,
+            [
+                new ArchivedTurn("first", "one", [firstImage], "1.0s"),
+                new ArchivedTurn("second", "two", [secondImage], "2.0s"),
+            ],
+            "model-a", EngineKind.Pi, "A title / with symbols", first.BaseName);
+
+        Assert.Equal(first.MarkdownPath, second.MarkdownPath);
+        Assert.Equal("pi-A-title-with-symbols", first.BaseName);
+        var markdown = File.ReadAllText(second.MarkdownPath);
+        Assert.Contains("## Turn 1", markdown);
+        Assert.Contains("## Turn 2", markdown);
+        Assert.Contains("pi-A-title-with-symbols-1.png", markdown);
+        Assert.Contains("pi-A-title-with-symbols-2.jpg", markdown);
+        Assert.Equal(2, second.ImagePaths.Count);
+    }
 }

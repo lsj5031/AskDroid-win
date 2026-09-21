@@ -31,8 +31,26 @@
                 Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
             <TextBox x:Name="HotkeyBox" IsReadOnly="True" Margin="0,0,0,12" />
 
+            <TextBlock Text="Engine" Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" />
+            <ComboBox x:Name="EngineBox" Margin="0,0,0,12">
+                <ComboBoxItem Content="Pi (recommended)" Tag="pi" />
+                <ComboBoxItem Content="Droid" Tag="droid" />
+            </ComboBox>
+
             <TextBlock
-                Text="Droid path (blank = search PATH and ~\.local\bin)"
+                Text="Pi path (blank = search PATH, npm and mise shims)"
+                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="PiPathBox" />
+                <Button x:Name="BrowsePiButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse…" />
+            </Grid>
+
+            <TextBlock
+                Text="Droid path (blank = search PATH and local shims)"
                 Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
             <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
@@ -56,19 +74,23 @@
             </Grid>
 
             <TextBlock
-                Text="Model (blank = Droid default, e.g. gpt-5.2 or custom:my-model)"
+                Text="Model (blank = selected engine default)"
                 Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
             <TextBox x:Name="ModelBox" Margin="0,0,0,12" />
 
             <TextBlock Text="Reasoning effort" Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" />
             <ComboBox x:Name="ReasoningBox" Margin="0,0,0,12">
-                <ComboBoxItem Content="Droid default" Tag="" />
+                <ComboBoxItem Content="Engine default" Tag="" />
+                <ComboBoxItem Content="Off" Tag="off" />
+                <ComboBoxItem Content="Minimal" Tag="minimal" />
                 <ComboBoxItem Content="Low" Tag="low" />
                 <ComboBoxItem Content="Medium" Tag="medium" />
                 <ComboBoxItem Content="High" Tag="high" />
+                <ComboBoxItem Content="X-High" Tag="xhigh" />
+                <ComboBoxItem Content="Max" Tag="max" />
             </ComboBox>
 
-            <TextBlock
+            <TextBlock x:Name="AutonomyLabel"
                 Text="Autonomy (off = read-only; high can edit files and run commands)"
                 Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
             <ComboBox x:Name="AutonomyBox" Margin="0,0,0,12">

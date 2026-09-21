@@ -28,7 +28,10 @@ public partial class HudWindow : Window
 
     private readonly AppSettings _settings;
 
-    private DroidEngine? _engine;
+    private IEngineClient? _engine;
+    private readonly ConversationState _conversation = new();
+    private readonly HashSet<Guid> _expandedTurns = new();
+    private ConversationTurn? _currentTurn;
     private bool _running;
     private string _currentPrompt = string.Empty;
     private AttachedImage? _attachedImage;
@@ -49,6 +52,7 @@ public partial class HudWindow : Window
     private Storyboard? _pulse;
     private DispatcherTimer? _elapsedTimer;
     private DispatcherTimer? _streamTimer;
+    private DispatcherTimer? _idleSessionTimer;
     private readonly Stopwatch _stopwatch = new();
 
     /// <summary>Raised after the settings dialog closes so the app can re-register the hotkey.</summary>
@@ -76,17 +80,23 @@ public partial class HudWindow : Window
         AttachButton.Click += OnAttachButtonClick;
         GearButton.Click += (_, _) => OpenSettings();
         AskButton.Click += OnAskButtonClick;
+        QueueButton.Click += (_, _) => DeliverWhileRunning(PendingDelivery.Queued);
+        RetryButton.Click += (_, _) => RetryFailedTurn();
+        NewButton.Click += async (_, _) => await StartNewConversationAsync();
         CancelButton.Click += (_, _) => CancelRun();
         CopyButton.Click += OnCopyClick;
         OpenFileButton.Click += OnOpenFileClick;
 
         Loaded += OnLoaded;
         Activated += OnHudActivated;
+        Composer.TextChanged += (_, _) => TouchPresence();
 
         AnswerTextBlock.Document = MarkdownRenderer.Render(
-            "The answer streams here while Droid works.",
+            "The answer streams here while the selected engine works.",
             (Brush)FindResource("DimBrush"));
+        EngineTextBlock.Text = _settings.SelectedEngine.DisplayName();
         SetStatus("Ready · Ctrl+Enter to ask", dim: true);
+        TouchPresence();
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
@@ -110,11 +120,9 @@ public partial class HudWindow : Window
     {
         // This runs inside the native WM_ACTIVATE callback; a stray exception
         // here would kill the app, so never let focus work take it down.
-        if (_running)
-            return;
-
         try
         {
+            TouchPresence();
             Composer.Focus();
         }
         catch
@@ -145,7 +153,7 @@ public partial class HudWindow : Window
                 ? null
                 : await Task.Run(() => AttachedImage.FromBitmapSource(bitmap));
 
-            if (!_attachmentGate.IsCurrent(version) || _running)
+            if (!_attachmentGate.IsCurrent(version))
                 return;
 
             if (attached is not null)
@@ -201,7 +209,7 @@ public partial class HudWindow : Window
         AskButton.IsEnabled = false;
 
         var result = await AttachedImage.FromFileAsync(path);
-        if (!_attachmentGate.IsCurrent(version) || _running)
+        if (!_attachmentGate.IsCurrent(version))
             return;
 
         if (result.Success && result.Image is { } attached)
@@ -210,7 +218,7 @@ public partial class HudWindow : Window
             // stream is background-safe once we set OnLoad + Freeze.
             var preview = await Task.Run(() =>
                 LoadPreview(path, attached.PixelWidth, attached.PixelHeight));
-            if (!_attachmentGate.IsCurrent(version) || _running)
+            if (!_attachmentGate.IsCurrent(version))
                 return;
 
             if (preview is null)
@@ -281,8 +289,7 @@ public partial class HudWindow : Window
         _attachedImage = null;
         PreviewImage.Source = null;
         PreviewBorder.Visibility = Visibility.Collapsed;
-        if (!_running)
-            AskButton.IsEnabled = true;
+        AskButton.IsEnabled = true;
     }
 
     private void FinishAttachment(int version)
@@ -291,8 +298,7 @@ public partial class HudWindow : Window
             return;
 
         _attachmentLoading = false;
-        if (!_running)
-            AskButton.IsEnabled = true;
+        AskButton.IsEnabled = true;
     }
 
     private static string? TryGetFirstImagePath(DragEventArgs e)
@@ -332,22 +338,30 @@ public partial class HudWindow : Window
 
     private void OnAskButtonClick(object? sender, RoutedEventArgs e)
     {
-        if (_running || _attachmentLoading)
+        if (_attachmentLoading)
         {
-            if (_attachmentLoading)
-                SetStatus("Still attaching image…", dim: true);
+            SetStatus("Still attaching image…", dim: true);
             return;
         }
 
         _currentPrompt = Composer.Text.Trim();
-
         if (_currentPrompt.Length == 0 && _attachedImage is null)
         {
             NudgeComposer();
             return;
         }
 
-        StartRun();
+        if (_running)
+        {
+            DeliverWhileRunning(_engine?.SteersOnWire == true
+                ? PendingDelivery.Steering
+                : PendingDelivery.Queued);
+            return;
+        }
+
+        StartRequest(
+            PromptOrImageFallback(_currentPrompt, _attachedImage),
+            _attachedImage is null ? Array.Empty<AttachedImage>() : new[] { _attachedImage });
     }
 
     private void NudgeComposer()
@@ -365,15 +379,13 @@ public partial class HudWindow : Window
         Composer.BeginAnimation(OpacityProperty, nudge);
     }
 
-    private void StartRun()
+    private void StartRequest(string prompt, IReadOnlyList<AttachedImage> images)
     {
-        // An attachment that is still loading must not be allowed to arrive
-        // after this run has captured its image list.
         _attachmentGate.Next();
         _attachmentLoading = false;
         _running = true;
         _lastTokenSummary = null;
-        _activityLabel = "Starting Droid…";
+        _activityLabel = $"Starting {_settings.SelectedEngine.DisplayName()}…";
         _answerBuilder.Clear();
         _pendingDeltas.Clear();
         _pendingThinking.Clear();
@@ -384,48 +396,63 @@ public partial class HudWindow : Window
         ToolOutputTextBlock.Text = string.Empty;
         ActivityExpander.Visibility = Visibility.Collapsed;
 
-        AskButton.IsEnabled = false;
         GearButton.IsEnabled = false;
-        Composer.IsEnabled = false;
-
+        RetryButton.Visibility = Visibility.Collapsed;
+        _currentTurn = _conversation.BeginTurn(prompt, images);
+        _currentPrompt = prompt;
+        CurrentQuestionTextBlock.Text = prompt;
+        CurrentQuestionBorder.Visibility = Visibility.Visible;
+        Composer.Text = string.Empty;
+        ClearImagePreview();
+        RenderTranscript();
         AnswerTextBlock.Document = MarkdownRenderer.Render(string.Empty, null);
         CopyButton.Visibility = Visibility.Collapsed;
         OpenFileButton.Visibility = Visibility.Collapsed;
         CancelButton.Visibility = Visibility.Visible;
+        AskButton.Content = _settings.SelectedEngine == EngineKind.Pi ? "Steer" : "Queue";
+        QueueButton.Visibility = _settings.SelectedEngine == EngineKind.Pi
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         StartPulse();
         StartElapsedTimer();
         StartStreamTimer();
 
-        var images = _attachedImage is null
-            ? Array.Empty<AttachedImage>()
-            : new[] { _attachedImage };
-
-        var engine = new DroidEngine();
-        _engine = engine;
-
-        // Engine events fire on background threads; everything UI goes
-        // through the dispatcher.
-        engine.Activity += label => Dispatcher.BeginInvoke(() => AddActivity(label));
-        engine.TextDelta += text => _pendingDeltas.Append(text);
-        engine.ThinkingDelta += text => _pendingThinking.Append(text);
-        engine.ToolOutput += text => _pendingToolOutput.Append(text);
-        engine.TokensChanged += usage => Dispatcher.BeginInvoke(() => _lastTokenSummary = usage.Summary);
-        engine.Completed += result => Dispatcher.BeginInvoke(() => FinalizeRun(result));
-        engine.Failed += message => Dispatcher.BeginInvoke(() => OnEngineFailed(message));
-
-        _ = engine.RunAsync(new DroidRunRequest
-        {
-            Prompt = _currentPrompt,
-            Images = images,
-            Settings = _settings,
-        });
-
+        EnsureEngine();
+        _ = RunTurnAsync(_currentTurn, new EngineRequest(prompt, images, _settings));
         ReconcileScreenShield();
+        TouchPresence();
     }
 
-    private void FinalizeRun(DroidRunResult result)
+    private async Task RunTurnAsync(ConversationTurn turn, EngineRequest request)
     {
+        try
+        {
+            var result = await _engine!.SendAsync(request, turn.Id).ConfigureAwait(false);
+            await Dispatcher.InvokeAsync(() => FinalizeRun(turn, result));
+        }
+        catch (Exception ex)
+        {
+            await Dispatcher.InvokeAsync(() => OnEngineFailed(turn, ex.Message));
+        }
+    }
+
+    private void EnsureEngine()
+    {
+        if (_engine?.Kind == _settings.SelectedEngine)
+            return;
+        if (_engine is not null)
+            _ = _engine.CloseAsync();
+        _engine = _settings.SelectedEngine == EngineKind.Pi
+            ? new PiEngine()
+            : new PersistentDroidEngine();
+        _engine.Signal += HandleEngineSignal;
+    }
+
+    private void FinalizeRun(ConversationTurn turn, EngineResult result)
+    {
+        if (!ReferenceEquals(_currentTurn, turn) || turn.Status != ConversationTurnStatus.Running)
+            return;
         StopStreamTimer();
         FlushPendingDeltas();
         RemoveScreenShield();
@@ -433,18 +460,48 @@ public partial class HudWindow : Window
         StopElapsedTimer();
         CancelButton.Visibility = Visibility.Collapsed;
 
+        turn.Answer = result.Text;
+        turn.DurationText = AnswerArchive.FormatDuration(result.DurationSeconds);
+        turn.TokenSummary = result.TokenUsage?.Summary;
         var hasAnswer = !string.IsNullOrWhiteSpace(result.Text);
+        if (result.Model is { Length: > 0 } model)
+            _conversation.Model = model;
+
+        if (result.Status == EngineTurnStatus.Completed && hasAnswer)
+        {
+            turn.Status = ConversationTurnStatus.Completed;
+            EnsureConversationTitle();
+            ArchiveConversation();
+        }
+        else if (result.Status == EngineTurnStatus.Interrupted)
+        {
+            turn.Status = ConversationTurnStatus.Interrupted;
+        }
+        else
+        {
+            turn.Status = ConversationTurnStatus.Failed;
+            turn.Error = result.Error ?? (hasAnswer ? "The turn failed." : "The turn ended without an answer.");
+            RestoreTurnImage(turn);
+        }
+
         CopyButton.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
-        OpenFileButton.Visibility = result.ArchivePath is null
+        OpenFileButton.Visibility = turn.ArchivePath is null
             ? Visibility.Collapsed
             : Visibility.Visible;
+        RetryButton.Visibility = turn.Status == ConversationTurnStatus.Failed
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         var usage = result.TokenUsage?.Summary is { } summary ? $" · {summary}" : "";
-        if (!hasAnswer)
+        if (turn.Status == ConversationTurnStatus.Interrupted)
         {
-            SetStatus("Turn ended with no text answer", dim: false);
+            SetStatus("Interrupted · session kept open", dim: true);
         }
-        else if (result.ArchivePath is null)
+        else if (turn.Status == ConversationTurnStatus.Failed)
+        {
+            SetStatus(turn.Error ?? "Turn failed", dim: false);
+        }
+        else if (turn.ArchivePath is null)
         {
             SetStatus($"Done in {result.DurationSeconds:F1}s{usage} · Not saved", dim: false);
         }
@@ -457,10 +514,10 @@ public partial class HudWindow : Window
         if (_pill is { IsVisible: true })
             _pill.SetText($"Done · {result.DurationSeconds:F1}s");
 
-        EndRun();
+        EndRunAndDrainQueue();
     }
 
-    private void OnEngineFailed(string message)
+    private void OnEngineFailed(ConversationTurn turn, string message)
     {
         StopStreamTimer();
         FlushPendingDeltas();
@@ -468,28 +525,38 @@ public partial class HudWindow : Window
         StopPulse();
         StopElapsedTimer();
         CancelButton.Visibility = Visibility.Collapsed;
+        turn.Status = ConversationTurnStatus.Failed;
+        turn.Error = message;
+        RestoreTurnImage(turn);
         SetStatus(message, dim: false);
 
         if (_pill is { IsVisible: true })
             _pill.SetText(message);
 
         ActivityExpander.IsExpanded = false;
-        EndRun();
+        RetryButton.Visibility = Visibility.Visible;
+        EndRunAndDrainQueue();
     }
 
     private string AnswerText() => _answerBuilder.ToString();
 
-    private void EndRun()
+    private void EndRunAndDrainQueue()
     {
         _running = false;
-        _engine?.Dispose();
-        _engine = null;
         AskButton.IsEnabled = true;
+        AskButton.Content = "Ask";
+        QueueButton.Visibility = Visibility.Collapsed;
         GearButton.IsEnabled = true;
         CancelButton.IsEnabled = true;
         CancelButton.Visibility = Visibility.Collapsed;
-        Composer.IsEnabled = true;
         Composer.Focus();
+        RenderTranscript();
+        TouchPresence();
+
+        var next = _conversation.TakeNextQueued();
+        RenderPending();
+        if (next is not null)
+            Dispatcher.BeginInvoke(() => StartRequest(next.Text, next.Images));
     }
 
     private void StartStreamTimer()
@@ -550,20 +617,25 @@ public partial class HudWindow : Window
     private static string LimitPanelText(string text) =>
         text.Length <= 6000 ? text : text[^6000..];
 
-    /// <summary>
-    /// Aborts a running turn before the ten-minute timeout. The engine cancels
-    /// its timeout guards and kills the CLI process tree, then reports
-    /// “Cancelled” through the usual Failed path — no orphaned process, and
-    /// the status reads as an action rather than a crash.
-    /// </summary>
-    private void CancelRun()
+    private async void CancelRun()
     {
         if (!_running)
             return;
 
-        _activityLabel = "Cancelling…";
+        _activityLabel = "Interrupting…";
         CancelButton.IsEnabled = false;
-        _engine?.Cancel();
+        var turn = _currentTurn;
+        try
+        {
+            if (_engine is not null)
+                await _engine.InterruptAsync();
+        }
+        catch (Exception ex)
+        {
+            if (turn is not null && ReferenceEquals(_currentTurn, turn) &&
+                turn.Status == ConversationTurnStatus.Running)
+                OnEngineFailed(turn, ex.Message);
+        }
     }
 
     /// <summary>
@@ -573,22 +645,23 @@ public partial class HudWindow : Window
     /// </summary>
     internal void Shutdown()
     {
-        RemoveScreenShield();
-        _engine?.Dispose();
+        try { RemoveScreenShield(); } catch (InvalidOperationException) { }
+        _idleSessionTimer?.Stop();
+        try { _engine?.CloseAsync().GetAwaiter().GetResult(); } catch { }
         _engine = null;
         _pill?.Close();
     }
 
     private void OnCopyClick(object? sender, RoutedEventArgs e)
     {
-        var answer = AnswerText();
+        var answer = _currentTurn?.Answer ?? AnswerText();
         if (answer.Length > 0)
             Clipboard.SetText(answer);
     }
 
     private void OnOpenFileClick(object? sender, RoutedEventArgs e)
     {
-        var path = AnswerArchive.LastSavedFile;
+        var path = _currentTurn?.ArchivePath ?? AnswerArchive.LastSavedFile;
         if (path is not null && File.Exists(path))
             _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
@@ -650,7 +723,10 @@ public partial class HudWindow : Window
     internal void ReloadSettings()
     {
         var loaded = AppSettingsService.Load();
+        var engineChanged = loaded.SelectedEngine != _settings.SelectedEngine;
 
+        _settings.Engine = loaded.Engine;
+        _settings.PiPath = loaded.PiPath;
         _settings.DroidPath = loaded.DroidPath;
         _settings.Model = loaded.Model;
         _settings.Reasoning = loaded.Reasoning;
@@ -661,6 +737,15 @@ public partial class HudWindow : Window
         _settings.Topmost = loaded.Topmost;
 
         Topmost = _settings.Topmost;
+        EngineTextBlock.Text = _settings.SelectedEngine.DisplayName();
+        if (engineChanged)
+        {
+            var previous = _engine;
+            _engine = null;
+            if (previous is not null)
+                _ = previous.CloseAsync();
+            ClearConversationUi();
+        }
     }
 
     // ── Screen capture shield ────────────────────────────────────────────
@@ -769,6 +854,335 @@ public partial class HudWindow : Window
         }
     }
 
+    // ── Conversation state ──────────────────────────────────────────────
+
+    private async void DeliverWhileRunning(PendingDelivery delivery)
+    {
+        if (!_running || _engine is null)
+            return;
+        var text = Composer.Text.Trim();
+        var image = _attachedImage;
+        if (text.Length == 0 && image is null)
+        {
+            NudgeComposer();
+            return;
+        }
+
+        var prompt = PromptOrImageFallback(text, image);
+        var images = image is null ? Array.Empty<AttachedImage>() : new[] { image };
+        var actualDelivery = delivery == PendingDelivery.Steering && _engine.SteersOnWire
+            ? PendingDelivery.Steering
+            : PendingDelivery.Queued;
+        var pending = _conversation.AddPending(prompt, images, actualDelivery);
+        Composer.Text = string.Empty;
+        ClearImagePreview();
+        RenderPending();
+
+        if (actualDelivery != PendingDelivery.Steering)
+        {
+            SetStatus("Queued for the next turn", dim: true);
+            return;
+        }
+
+        try
+        {
+            await _engine.QueueAsync(new EngineRequest(prompt, images, _settings));
+            SetStatus("Steering message sent", dim: true);
+        }
+        catch (Exception ex)
+        {
+            _conversation.RemovePending(pending.Id);
+            Composer.Text = prompt;
+            if (images.FirstOrDefault() is { } restored)
+                RestoreImage(restored);
+            RenderPending();
+            SetStatus(ex.Message, dim: false);
+        }
+    }
+
+    private void HandleEngineSignal(EngineSignal signal)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => HandleEngineSignal(signal));
+            return;
+        }
+
+        switch (signal)
+        {
+            case EngineSignal.Activity(var turnId, var text) when turnId == _currentTurn?.Id:
+                _activityLabel = text;
+                AddActivity(text);
+                break;
+            case EngineSignal.TextDelta(var turnId, var text) when turnId == _currentTurn?.Id:
+                _pendingDeltas.Append(text);
+                break;
+            case EngineSignal.Thinking(var turnId, var text) when turnId == _currentTurn?.Id:
+                _pendingThinking.Append(text);
+                if (_currentTurn is not null)
+                    _currentTurn.Thinking += text;
+                break;
+            case EngineSignal.Log(var turnId, var text) when turnId == _currentTurn?.Id:
+                if (_currentTurn is not null)
+                {
+                    if (_currentTurn.Log.Count == 0 || _currentTurn.Log[^1] != text)
+                        _currentTurn.Log.Add(text);
+                    while (_currentTurn.Log.Count > 40)
+                        _currentTurn.Log.RemoveAt(0);
+                }
+                _pendingToolOutput.Append(text + Environment.NewLine);
+                break;
+            case EngineSignal.ContextChanged(var stats):
+                ContextTextBlock.Text = stats.Label;
+                break;
+            case EngineSignal.QueueChanged(var messages) when _running:
+                _conversation.ReconcileSteering(messages);
+                RenderPending();
+                break;
+            case EngineSignal.SteerAccepted:
+                _conversation.AcceptFirstSteer();
+                RenderPending();
+                break;
+            case EngineSignal.SessionTitle(var title) when !string.IsNullOrWhiteSpace(title):
+                _conversation.Title = title;
+                SessionTitleTextBlock.Text = title;
+                if (_conversation.CompletedArchiveTurns().Count > 0)
+                    ArchiveConversation();
+                break;
+            case EngineSignal.SessionEnded(var reason) when reason is not null && !_running:
+                SetStatus(reason, dim: false);
+                break;
+        }
+    }
+
+    private void EnsureConversationTitle()
+    {
+        if (!string.IsNullOrWhiteSpace(_conversation.Title))
+            return;
+        var first = _conversation.Turns.FirstOrDefault(turn =>
+            turn.Status != ConversationTurnStatus.SessionBreak);
+        if (first is null)
+            return;
+        var title = ConversationState.DerivedTitle(first.Question);
+        if (title.Length == 0)
+            return;
+        _conversation.Title = title;
+        SessionTitleTextBlock.Text = title;
+        if (_engine is not null)
+            _ = _engine.SetNameAsync(title);
+    }
+
+    private void ArchiveConversation()
+    {
+        var turns = _conversation.CompletedArchiveTurns();
+        if (turns.Count == 0)
+            return;
+        try
+        {
+            var archived = AnswerArchive.WriteConversation(
+                _settings.ArchiveFolder,
+                _conversation.StartedAt ?? DateTimeOffset.Now,
+                turns,
+                _conversation.Model,
+                _settings.SelectedEngine,
+                _conversation.Title,
+                _conversation.ArchiveBase);
+            _conversation.ArchiveBase = archived.BaseName;
+            foreach (var turn in _conversation.Turns.Where(item =>
+                         item.Status == ConversationTurnStatus.Completed))
+                turn.ArchivePath = archived.MarkdownPath;
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Done · could not save: {ex.Message}", dim: false);
+        }
+    }
+
+    private void RenderTranscript()
+    {
+        PreviousTurnsPanel.Children.Clear();
+        foreach (var turn in _conversation.Turns.Where(turn => !ReferenceEquals(turn, _currentTurn)))
+        {
+            if (turn.Status == ConversationTurnStatus.SessionBreak)
+            {
+                PreviousTurnsPanel.Children.Add(new TextBlock
+                {
+                    Text = turn.Question,
+                    Margin = new Thickness(12, 8, 12, 2),
+                    Foreground = (Brush)FindResource("DimBrush"),
+                    FontSize = 11,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                });
+                continue;
+            }
+
+            var status = turn.Status switch
+            {
+                ConversationTurnStatus.Completed => "Done",
+                ConversationTurnStatus.Failed => "Failed",
+                ConversationTurnStatus.Interrupted => "Interrupted",
+                _ => "Running",
+            };
+            var isExpanded = _expandedTurns.Contains(turn.Id);
+            var header = new Button
+            {
+                Content = $"{(isExpanded ? "⌄" : "›")}  {status}  ·  {turn.Question}" +
+                          (turn.DurationText is null ? string.Empty : $"  ·  {turn.DurationText}"),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(8, 6, 8, 0),
+                ToolTip = "Expand or collapse this turn",
+            };
+            header.Click += (_, _) =>
+            {
+                if (!_expandedTurns.Add(turn.Id))
+                    _expandedTurns.Remove(turn.Id);
+                RenderTranscript();
+            };
+            PreviousTurnsPanel.Children.Add(header);
+
+            if (isExpanded)
+            {
+                var answer = new RichTextBox
+                {
+                    Document = MarkdownRenderer.Render(
+                        turn.Error ?? turn.Answer,
+                        turn.Status == ConversationTurnStatus.Failed
+                            ? (Brush)FindResource("DimBrush")
+                            : (Brush)FindResource("TextBrush")),
+                    IsReadOnly = true,
+                    IsDocumentEnabled = false,
+                    BorderThickness = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    Padding = new Thickness(14, 8, 14, 4),
+                    MaxHeight = 220,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                };
+                PreviousTurnsPanel.Children.Add(answer);
+            }
+        }
+
+        SessionTitleTextBlock.Text = _conversation.Title ?? "New conversation";
+        if (_currentTurn is null)
+        {
+            CurrentQuestionBorder.Visibility = Visibility.Collapsed;
+            AnswerTextBlock.Document = MarkdownRenderer.Render(
+                "The answer streams here while the selected engine works.",
+                (Brush)FindResource("DimBrush"));
+        }
+    }
+
+    private void RenderPending()
+    {
+        if (_conversation.Pending.Count == 0)
+        {
+            PendingTextBlock.Visibility = Visibility.Collapsed;
+            return;
+        }
+        PendingTextBlock.Text = string.Join("  ·  ", _conversation.Pending.Select(item =>
+            $"{(item.Delivery == PendingDelivery.Steering ? "Steering" : "Queued")}: {item.Text}"));
+        PendingTextBlock.Visibility = Visibility.Visible;
+    }
+
+    private void RetryFailedTurn()
+    {
+        if (_running)
+            return;
+        var failed = _conversation.Turns.LastOrDefault(turn =>
+            turn.Status == ConversationTurnStatus.Failed);
+        if (failed is not null)
+            StartRequest(failed.Question, failed.Images);
+    }
+
+    private async Task StartNewConversationAsync()
+    {
+        if (_running)
+            return;
+        string? resetError = null;
+        if (_engine is not null)
+        {
+            try { await _engine.ResetAsync(); }
+            catch (Exception ex) { resetError = ex.Message; }
+        }
+        ClearConversationUi();
+        SetStatus(resetError is null ? "New conversation" : $"New conversation · {resetError}",
+            dim: resetError is null);
+    }
+
+    private void ClearConversationUi()
+    {
+        _conversation.Clear();
+        _expandedTurns.Clear();
+        _currentTurn = null;
+        _currentPrompt = string.Empty;
+        _answerBuilder.Clear();
+        _pendingDeltas.Clear();
+        _pendingThinking.Clear();
+        _pendingToolOutput.Clear();
+        Composer.Text = string.Empty;
+        ClearImagePreview();
+        ContextTextBlock.Text = string.Empty;
+        CopyButton.Visibility = Visibility.Collapsed;
+        OpenFileButton.Visibility = Visibility.Collapsed;
+        RetryButton.Visibility = Visibility.Collapsed;
+        ActivityExpander.Visibility = Visibility.Collapsed;
+        ThinkingTextBlock.Text = string.Empty;
+        ToolOutputTextBlock.Text = string.Empty;
+        RenderPending();
+        RenderTranscript();
+    }
+
+    private void RestoreTurnImage(ConversationTurn turn)
+    {
+        if (_attachedImage is null && turn.Images.FirstOrDefault() is { } image)
+            RestoreImage(image);
+    }
+
+    private void RestoreImage(AttachedImage image)
+    {
+        _attachedImage = image;
+        try
+        {
+            using var stream = new MemoryStream(image.Data, writable: false);
+            var preview = new BitmapImage();
+            preview.BeginInit();
+            preview.CacheOption = BitmapCacheOption.OnLoad;
+            preview.StreamSource = stream;
+            preview.EndInit();
+            preview.Freeze();
+            SetImagePreview(preview);
+            PreviewInfoTextBlock.Text = image.Filename;
+        }
+        catch
+        {
+            PreviewBorder.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private static string PromptOrImageFallback(string text, AttachedImage? image) =>
+        text.Length > 0 ? text : image is not null ? "Look at the attached image." : string.Empty;
+
+    private void TouchPresence()
+    {
+        _idleSessionTimer?.Stop();
+        if (_engine is null || _running)
+            return;
+        _idleSessionTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromHours(1),
+        };
+        _idleSessionTimer.Tick += async (_, _) =>
+        {
+            _idleSessionTimer?.Stop();
+            if (_running || _engine is null)
+                return;
+            var expired = _engine;
+            _engine = null;
+            await expired.CloseAsync();
+            _conversation.NeedsSessionBreak = true;
+        };
+        _idleSessionTimer.Start();
+    }
+
     // ── Status helpers ──────────────────────────────────────────────────
 
     private void SetStatus(string text, bool dim)
@@ -782,6 +1196,8 @@ public partial class HudWindow : Window
     private void AppendAnswerText(string text, bool dim)
     {
         _answerBuilder.Append(text);
+        if (_currentTurn is not null)
+            _currentTurn.Answer += text;
         AnswerTextBlock.Document = MarkdownRenderer.Render(
             _answerBuilder.ToString(),
             dim ? (Brush)FindResource("DimBrush") : (Brush)FindResource("TextBrush"));

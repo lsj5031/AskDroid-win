@@ -18,6 +18,8 @@ public partial class SettingsWindow : Window
 
         _loaded = AppSettingsService.Load();
         HotkeyBox.Text = _loaded.Hotkey;
+        SelectCombo(EngineBox, _loaded.Engine);
+        PiPathBox.Text = _loaded.PiPath;
         DroidPathBox.Text = _loaded.DroidPath;
         WorkingDirBox.Text = _loaded.WorkingDirectory;
         ModelBox.Text = _loaded.Model;
@@ -27,6 +29,19 @@ public partial class SettingsWindow : Window
         ShieldBox.IsChecked = _loaded.Shield;
         TopmostBox.IsChecked = _loaded.Topmost;
         LaunchAtLoginBox.IsChecked = LaunchAtLogin.IsEnabled();
+
+        EngineBox.SelectionChanged += (_, _) => RefreshEngineControls();
+        RefreshEngineControls();
+
+        BrowsePiButton.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "Executables (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All files (*.*)|*.*",
+            };
+            if (dialog.ShowDialog(this) == true)
+                PiPathBox.Text = dialog.FileName;
+        };
 
         BrowseDroidButton.Click += (_, _) =>
         {
@@ -94,6 +109,8 @@ public partial class SettingsWindow : Window
             AppSettingsService.Save(new AppSettings
             {
                 Hotkey = HotkeyBox.Text.Trim(),
+                Engine = SelectedComboValue(EngineBox),
+                PiPath = PiPathBox.Text.Trim(),
                 DroidPath = DroidPathBox.Text.Trim(),
                 WorkingDirectory = WorkingDirBox.Text.Trim(),
                 Model = ModelBox.Text.Trim(),
@@ -121,4 +138,20 @@ public partial class SettingsWindow : Window
 
     private static string SelectedComboValue(ComboBox box) =>
         (box.SelectedItem as ComboBoxItem)?.Tag as string ?? string.Empty;
+
+    private void RefreshEngineControls()
+    {
+        var isDroid = SelectedComboValue(EngineBox) == "droid";
+        foreach (var item in ReasoningBox.Items.OfType<ComboBoxItem>())
+        {
+            var value = item.Tag as string ?? string.Empty;
+            item.Visibility = !isDroid || value is "" or "low" or "medium" or "high"
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        if (isDroid && DroidProtocol.ReasoningValue(SelectedComboValue(ReasoningBox)) is null)
+            SelectCombo(ReasoningBox, string.Empty);
+        AutonomyBox.IsEnabled = isDroid;
+        AutonomyLabel.Opacity = isDroid ? 1 : 0.55;
+    }
 }
