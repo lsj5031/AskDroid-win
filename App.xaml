@@ -31,8 +31,8 @@
         <SolidColorBrush x:Key="PressedBrush" Color="#333A66D9" />
         <SolidColorBrush x:Key="SelectionBrush" Color="#333A66D9" />
         <SolidColorBrush x:Key="ScrollThumbBrush" Color="#260F1720" />
-        <FontFamily x:Key="UiFontFamily">Segoe UI Variable, Segoe UI</FontFamily>
-        <FontFamily x:Key="CodeFontFamily">Cascadia Mono, Consolas</FontFamily>
+        <FontFamily x:Key="UiFontFamily">Segoe UI Variable, Segoe UI, Global User Interface</FontFamily>
+        <FontFamily x:Key="CodeFontFamily">Cascadia Mono, Consolas, Global Monospace</FontFamily>
 
         <!-- AppTheme updates the shared brushes in place so both StaticResource and
              DynamicResource consumers follow Windows theme changes at runtime. -->
