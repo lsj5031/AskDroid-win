@@ -24,6 +24,20 @@ public class ConversationStateTests
     }
 
     [Fact]
+    public void RemovePending_RemovesOnlyTheRequestedMessage()
+    {
+        var state = new ConversationState();
+        var first = state.AddPending("first", Array.Empty<AttachedImage>(), PendingDelivery.Queued);
+        var second = state.AddPending("second", Array.Empty<AttachedImage>(), PendingDelivery.Queued);
+
+        var removed = state.RemovePending(first.Id);
+
+        Assert.True(removed);
+        Assert.False(state.RemovePending(Guid.NewGuid()));
+        Assert.Equal(second, Assert.Single(state.Pending));
+    }
+
+    [Fact]
     public void SessionBreak_IsInsertedBeforeFirstTurnAfterExpiry()
     {
         var state = new ConversationState();

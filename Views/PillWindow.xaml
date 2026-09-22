@@ -14,7 +14,7 @@
 
     <Border
         x:Name="Pill"
-        Background="{StaticResource PanelBrush}"
+        Background="{DynamicResource PanelBrush}"
         BorderThickness="0"
         CornerRadius="14"
         Padding="16,8"
@@ -26,7 +26,7 @@
         <TextBlock
             x:Name="PillText"
             Text="Thinking…"
-            Foreground="#FF1B2635"
+            Foreground="{DynamicResource TextBrush}"
             FontSize="12"
             Typography.NumeralAlignment="Tabular" />
     </Border>

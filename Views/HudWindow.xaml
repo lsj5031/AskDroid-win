@@ -54,6 +54,7 @@
                            TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="EngineTextBlock"
                            Grid.Column="1"
+                           Margin="0,0,3,0"
                            Foreground="{StaticResource DimBrush}"
                            FontSize="11"
                            VerticalAlignment="Center" />
@@ -100,7 +101,6 @@
                             Width="28"
                             Height="28"
                             Padding="0"
-                            FontSize="19"
                             FontWeight="SemiBold"
                             ToolTip="Remove image"
                             AutomationProperties.Name="Remove image">
@@ -120,31 +120,44 @@
                     </Grid>
                 </Border>
 
-                <TextBox
-                    x:Name="Composer"
-                    Grid.Row="1"
-                    MaxHeight="140"
-                    VerticalScrollBarVisibility="Auto"
-                    VerticalContentAlignment="Top"
-                    AcceptsReturn="True" />
+                <Grid Grid.Row="1">
+                    <TextBox
+                        x:Name="Composer"
+                        MaxHeight="140"
+                        VerticalScrollBarVisibility="Auto"
+                        VerticalContentAlignment="Top"
+                        TextWrapping="Wrap"
+                        SpellCheck.IsEnabled="True"
+                        AcceptsReturn="True" />
+                    <TextBlock
+                        x:Name="ComposerWatermark"
+                        Margin="11,9"
+                        Foreground="{StaticResource DimBrush}"
+                        FontFamily="{StaticResource UiFontFamily}"
+                        FontSize="14"
+                        IsHitTestVisible="False"
+                        Text="Ask anything… Ctrl+Enter to send, Ctrl+V to paste an image"
+                        TextTrimming="CharacterEllipsis" />
+                </Grid>
                 <Button
                     x:Name="AttachButton"
                     Grid.Row="1"
                     Grid.Column="1"
                     Margin="8,0,0,0"
-                    MinWidth="74"
-                    Content="Attach"
+                    Width="42"
                     ToolTip="Choose an image file"
-                    AutomationProperties.Name="Attach an image" />
+                    AutomationProperties.Name="Attach an image">
+                    <TextBlock Text="&#xE723;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" />
+                </Button>
                 <Button
-                    x:Name="QueueButton"
+                    x:Name="SteerButton"
                     Grid.Row="1"
                     Grid.Column="2"
                     Margin="8,0,0,0"
                     MinWidth="64"
-                    Content="Queue"
+                    Content="Steer"
                     Visibility="Collapsed"
-                    ToolTip="Send as the next turn" />
+                    ToolTip="Steer the running Pi turn (Ctrl+Shift+Enter)" />
                 <Button
                     x:Name="AskButton"
                     Grid.Row="1"
@@ -172,7 +185,7 @@
                     <Border x:Name="CurrentQuestionBorder"
                             Margin="12,10,12,0"
                             Padding="10,8"
-                            Background="#0F3A66D9"
+                            Background="{DynamicResource CurrentQuestionBrush}"
                             CornerRadius="6"
                             Visibility="Collapsed">
                         <TextBlock x:Name="CurrentQuestionTextBlock"
@@ -184,7 +197,6 @@
                     <RichTextBox
                         x:Name="AnswerTextBlock"
                         MinHeight="44"
-                        MaxHeight="260"
                         IsReadOnly="True"
                         BorderThickness="0"
                         Background="Transparent"
@@ -192,10 +204,21 @@
                         FontFamily="{StaticResource UiFontFamily}"
                         FontSize="14"
                         Padding="14,12"
-                        VerticalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled"
                         HorizontalScrollBarVisibility="Disabled"
                         IsDocumentEnabled="False"
-                        AutomationProperties.Name="Droid answer" />
+                        AutomationProperties.Name="Answer" />
+                    <Border x:Name="TurnErrorBorder"
+                            Margin="12,0,12,10"
+                            Padding="9,7"
+                            Background="{DynamicResource ErrorBackgroundBrush}"
+                            CornerRadius="6"
+                            Visibility="Collapsed">
+                        <TextBlock x:Name="TurnErrorTextBlock"
+                                   Foreground="{DynamicResource ErrorBrush}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                    </Border>
                     <Expander
                         x:Name="ActivityExpander"
                         Margin="12,0,12,10"
@@ -204,38 +227,43 @@
                         Visibility="Collapsed"
                         Foreground="{StaticResource DimBrush}"
                         FontSize="12">
-                        <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto">
-                            <StackPanel Margin="4,4,4,0">
-                                <TextBlock
-                                    x:Name="ActivityTextBlock"
-                                    Foreground="{StaticResource DimBrush}"
-                                    TextWrapping="Wrap" />
-                                <TextBlock
-                                    x:Name="ThinkingTextBlock"
-                                    Margin="0,6,0,0"
-                                    Foreground="{StaticResource DimBrush}"
-                                    TextWrapping="Wrap"
-                                    FontStyle="Italic" />
-                                <TextBlock
-                                    x:Name="ToolOutputTextBlock"
-                                    Margin="0,6,0,0"
-                                    Foreground="{StaticResource DimBrush}"
-                                    FontFamily="{StaticResource CodeFontFamily}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                        </ScrollViewer>
+                        <StackPanel Margin="4,4,4,0">
+                            <TextBlock
+                                x:Name="ActivityTextBlock"
+                                Foreground="{StaticResource DimBrush}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="ThinkingTextBlock"
+                                Margin="0,6,0,0"
+                                Foreground="{StaticResource DimBrush}"
+                                TextWrapping="Wrap"
+                                FontStyle="Italic" />
+                            <TextBlock
+                                x:Name="ToolOutputTextBlock"
+                                Margin="0,6,0,0"
+                                Foreground="{StaticResource DimBrush}"
+                                FontFamily="{StaticResource CodeFontFamily}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
                     </Expander>
                   </StackPanel>
                 </ScrollViewer>
             </Border>
 
-            <TextBlock x:Name="PendingTextBlock"
-                       Grid.Row="3"
-                       Margin="2,0,2,8"
-                       Foreground="{StaticResource DimBrush}"
-                       FontSize="11"
-                       TextTrimming="CharacterEllipsis"
-                       Visibility="Collapsed" />
+            <Border x:Name="PendingBorder"
+                    Grid.Row="3"
+                    Margin="0,0,0,8"
+                    Padding="10,7"
+                    Background="{StaticResource FieldBrush}"
+                    BorderBrush="{StaticResource FieldBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="Pending" Foreground="{StaticResource DimBrush}" FontSize="10" FontWeight="SemiBold" />
+                    <StackPanel x:Name="PendingMessagesPanel" Margin="0,3,0,0" />
+                </StackPanel>
+            </Border>
 
             <!-- Status bar: status text + completion actions + settings -->
             <Grid Grid.Row="4">
@@ -249,15 +277,30 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock
-                    x:Name="StatusTextBlock"
-                    Grid.Column="0"
-                    VerticalAlignment="Center"
-                    Foreground="{StaticResource StatusBrush}"
-                    FontFamily="{StaticResource UiFontFamily}"
-                    FontSize="12"
-                    TextTrimming="CharacterEllipsis"
-                    Typography.NumeralAlignment="Tabular" />
+                <Border x:Name="StatusBorder"
+                        Grid.Column="0"
+                        Padding="4,3"
+                        CornerRadius="5"
+                        VerticalAlignment="Center">
+                    <DockPanel LastChildFill="True">
+                        <Ellipse x:Name="StatusDot"
+                                 Width="7"
+                                 Height="7"
+                                 Margin="0,0,7,0"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource StatusDotBrush}"
+                                 Visibility="Collapsed" />
+                        <TextBlock
+                            x:Name="StatusTextBlock"
+                            VerticalAlignment="Center"
+                            Foreground="{StaticResource StatusBrush}"
+                            FontFamily="{StaticResource UiFontFamily}"
+                            FontSize="12"
+                            TextTrimming="CharacterEllipsis"
+                            AutomationProperties.LiveSetting="Polite"
+                            Typography.NumeralAlignment="Tabular" />
+                    </DockPanel>
+                </Border>
                 <TextBlock x:Name="ContextTextBlock"
                            Grid.Column="1"
                            Margin="8,0,0,0"
@@ -315,12 +358,12 @@
                     ToolTip="Open settings"
                     AutomationProperties.Name="Open settings">
                     <Canvas Width="14" Height="14">
-                        <Line X1="0" Y1="3" X2="14" Y2="3" Stroke="#FF1B2635" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                        <Ellipse Canvas.Left="1" Canvas.Top="1" Width="4" Height="4" Fill="#FFF5F7FA" Stroke="#FF1B2635" StrokeThickness="1.5" />
-                        <Line X1="0" Y1="7" X2="14" Y2="7" Stroke="#FF1B2635" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                        <Ellipse Canvas.Left="7" Canvas.Top="5" Width="4" Height="4" Fill="#FFF5F7FA" Stroke="#FF1B2635" StrokeThickness="1.5" />
-                        <Line X1="0" Y1="11" X2="14" Y2="11" Stroke="#FF1B2635" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                        <Ellipse Canvas.Left="3" Canvas.Top="9" Width="4" Height="4" Fill="#FFF5F7FA" Stroke="#FF1B2635" StrokeThickness="1.5" />
+                        <Line X1="0" Y1="3" X2="14" Y2="3" Stroke="{DynamicResource IconStrokeBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Ellipse Canvas.Left="1" Canvas.Top="1" Width="4" Height="4" Fill="{DynamicResource IconFillBrush}" Stroke="{DynamicResource IconStrokeBrush}" StrokeThickness="1.5" />
+                        <Line X1="0" Y1="7" X2="14" Y2="7" Stroke="{DynamicResource IconStrokeBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Ellipse Canvas.Left="7" Canvas.Top="5" Width="4" Height="4" Fill="{DynamicResource IconFillBrush}" Stroke="{DynamicResource IconStrokeBrush}" StrokeThickness="1.5" />
+                        <Line X1="0" Y1="11" X2="14" Y2="11" Stroke="{DynamicResource IconStrokeBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Ellipse Canvas.Left="3" Canvas.Top="9" Width="4" Height="4" Fill="{DynamicResource IconFillBrush}" Stroke="{DynamicResource IconStrokeBrush}" StrokeThickness="1.5" />
                     </Canvas>
                 </Button>
             </Grid>

@@ -2,23 +2,39 @@ using System;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace AskDroid.Views;
 
 public partial class PillWindow : Window
 {
+    private readonly DispatcherTimer _hideTimer;
+    private bool _autoHideWhenSettled;
+
     public event EventHandler? ReopenRequested;
 
     public PillWindow()
     {
         InitializeComponent();
-        Deactivated += (_, _) => Hide();
+        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
         MouseLeftButtonDown += OnPillMouseLeftButtonDown;
-        StartPulse();
+        MouseEnter += (_, _) => _hideTimer.Stop();
+        MouseLeave += (_, _) => RestartHideCountdown();
+        _hideTimer.Tick += (_, _) =>
+        {
+            _hideTimer.Stop();
+            if (_autoHideWhenSettled && !IsMouseOver)
+            {
+                _autoHideWhenSettled = false;
+                Hide();
+            }
+        };
     }
 
     private void OnPillMouseLeftButtonDown(object? sender, MouseButtonEventArgs e)
     {
+        _hideTimer.Stop();
+        _autoHideWhenSettled = false;
         ReopenRequested?.Invoke(this, EventArgs.Empty);
 
         try
@@ -33,6 +49,8 @@ public partial class PillWindow : Window
 
     private void StartPulse()
     {
+        Pill.BeginAnimation(OpacityProperty, null);
+        Pill.Opacity = 1;
         if (!SystemParameters.ClientAreaAnimation)
             return; // respect reduced-motion
 
@@ -46,6 +64,38 @@ public partial class PillWindow : Window
         };
 
         Pill.BeginAnimation(OpacityProperty, pulse);
+    }
+
+    private void StopPulse()
+    {
+        Pill.BeginAnimation(OpacityProperty, null);
+        Pill.Opacity = 1;
+    }
+
+    public void SetRunning(string text)
+    {
+        _hideTimer.Stop();
+        _autoHideWhenSettled = false;
+        PillText.Text = text;
+        StartPulse();
+    }
+
+    public void SetSettled(string text, bool autoHide)
+    {
+        StopPulse();
+        PillText.Text = text;
+        _hideTimer.Stop();
+        _autoHideWhenSettled = autoHide;
+        RestartHideCountdown();
+    }
+
+    private void RestartHideCountdown()
+    {
+        if (!_autoHideWhenSettled || IsMouseOver)
+            return;
+
+        _hideTimer.Stop();
+        _hideTimer.Start();
     }
 
     public void SetText(string text) => PillText.Text = text;

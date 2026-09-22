@@ -81,7 +81,7 @@ internal sealed class ConversationState
         return pending;
     }
 
-    public void RemovePending(Guid id) => _pending.RemoveAll(item => item.Id == id);
+    public bool RemovePending(Guid id) => _pending.RemoveAll(item => item.Id == id) > 0;
 
     public PendingMessage? TakeNextQueued()
     {

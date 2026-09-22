@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -39,14 +41,17 @@ public partial class HudWindow : Window
     private bool _attachmentLoading;
     private string _activityLabel = "Ready";
 
-    // One builder backs the whole streamed answer so deltas never allocate a
-    // Run each or require scanning the inline collection to copy.
+    // One builder backs the whole streamed answer so copying never has to scan
+    // the inline collection.
     private readonly StringBuilder _answerBuilder = new();
     private readonly TextDeltaBuffer _pendingDeltas = new();
     private readonly TextDeltaBuffer _pendingThinking = new();
     private readonly TextDeltaBuffer _pendingToolOutput = new();
     private readonly List<string> _activityHistory = new();
     private string? _lastTokenSummary;
+    private Paragraph? _streamingParagraph;
+    private bool _markdownSettlementPending;
+    private int _copyFeedbackVersion;
 
     private PillWindow? _pill;
     private Storyboard? _pulse;
@@ -65,7 +70,8 @@ public partial class HudWindow : Window
         _settings = AppSettingsService.Load();
         Topmost = _settings.Topmost;
 
-        // Anchor top-center of the primary work area, like the macOS notch HUD.
+        // Give WPF a valid manual startup position. SourceInitialized replaces
+        // this with cursor-monitor/native-pixel placement before the first render.
         Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - Width) / 2;
         Top = SystemParameters.WorkArea.Top;
 
@@ -80,21 +86,34 @@ public partial class HudWindow : Window
         AttachButton.Click += OnAttachButtonClick;
         GearButton.Click += (_, _) => OpenSettings();
         AskButton.Click += OnAskButtonClick;
-        QueueButton.Click += (_, _) => DeliverWhileRunning(PendingDelivery.Queued);
+        SteerButton.Click += (_, _) => DeliverWhileRunning(PendingDelivery.Steering);
         RetryButton.Click += (_, _) => RetryFailedTurn();
         NewButton.Click += async (_, _) => await StartNewConversationAsync();
         CancelButton.Click += (_, _) => CancelRun();
         CopyButton.Click += OnCopyClick;
         OpenFileButton.Click += OnOpenFileClick;
 
+        SourceInitialized += (_, _) => PositionForOpen();
         Loaded += OnLoaded;
         Activated += OnHudActivated;
-        Composer.TextChanged += (_, _) => TouchPresence();
+        AnswerTextBlock.PreviewMouseWheel += ForwardTranscriptMouseWheel;
+        Composer.TextChanged += (_, _) =>
+        {
+            ComposerWatermark.Visibility = Composer.Text.Length == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            TouchPresence();
+        };
+        AnswerTextBlock.SelectionChanged += (_, _) =>
+        {
+            if (_markdownSettlementPending && AnswerTextBlock.Selection.IsEmpty && _currentTurn is not null)
+                SettleAnswerDocument(_currentTurn.Answer);
+        };
 
         AnswerTextBlock.Document = MarkdownRenderer.Render(
             "The answer streams here while the selected engine works.",
             (Brush)FindResource("DimBrush"));
-        EngineTextBlock.Text = _settings.SelectedEngine.DisplayName();
+        UpdateEngineLabel();
         SetStatus("Ready · Ctrl+Enter to ask", dim: true);
         TouchPresence();
     }
@@ -165,16 +184,23 @@ public partial class HudWindow : Window
             }
             else
             {
-                SetStatus("That image is unsupported or exceeds the 12 MB / 24 MP limit", dim: false);
+                SetStatus("That image is unsupported or exceeds the 12 MB / 24 MP limit", dim: false, isError: true);
             }
             FinishAttachment(version);
 
             return;
         }
 
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+        if (e.Key == Key.Enter &&
+            (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
             e.Handled = true;
+            if (_running && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift &&
+                _engine?.SteersOnWire == true)
+            {
+                DeliverWhileRunning(PendingDelivery.Steering);
+                return;
+            }
             OnAskButtonClick(this, new RoutedEventArgs());
         }
     }
@@ -223,7 +249,7 @@ public partial class HudWindow : Window
 
             if (preview is null)
             {
-                SetStatus("Could not decode that image", dim: false);
+                SetStatus("Could not decode that image", dim: false, isError: true);
                 FinishAttachment(version);
                 return;
             }
@@ -242,7 +268,7 @@ public partial class HudWindow : Window
             AttachedImage.LoadFailure.TooLarge => "That image exceeds the 12 MB / 24 MP limit",
             AttachedImage.LoadFailure.Unsupported => "That file is not a supported image",
             _ => "Could not read that image",
-        }, dim: false);
+        }, dim: false, isError: true);
         FinishAttachment(version);
     }
 
@@ -325,13 +351,57 @@ public partial class HudWindow : Window
             Hide();
     }
 
+    internal void ToggleFromHotkey()
+    {
+        if (_running)
+        {
+            if (IsVisible)
+                CollapseToPill();
+            else
+                OnPillReopenRequested(this, EventArgs.Empty);
+            return;
+        }
+
+        if (IsVisible)
+        {
+            Hide();
+            return;
+        }
+
+        _pill?.Hide();
+        PositionForOpen();
+        Show();
+        Activate();
+    }
+
     // ── Drag the frameless window by its background ─────────────────────
 
     private void OnWindowMouseDown(object? sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is TextBox or Button)
+        if (e.OriginalSource is TextBox or Button ||
+            TranscriptScrollViewer.IsMouseOver || Composer.IsMouseOver)
             return;
-        try { DragMove(); } catch (InvalidOperationException) { }
+        try
+        {
+            DragMove();
+            SavePlacement();
+        }
+        catch (InvalidOperationException)
+        {
+            // The mouse can be released before WPF starts the native drag.
+        }
+    }
+
+    private void ForwardTranscriptMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        e.Handled = true;
+        TranscriptScrollViewer.RaiseEvent(new MouseWheelEventArgs(
+            e.MouseDevice,
+            e.Timestamp,
+            e.Delta)
+        {
+            RoutedEvent = UIElement.MouseWheelEvent,
+        });
     }
 
     // ── Ask ─────────────────────────────────────────────────────────────
@@ -353,9 +423,7 @@ public partial class HudWindow : Window
 
         if (_running)
         {
-            DeliverWhileRunning(_engine?.SteersOnWire == true
-                ? PendingDelivery.Steering
-                : PendingDelivery.Queued);
+            DeliverWhileRunning(PendingDelivery.Queued);
             return;
         }
 
@@ -405,14 +473,20 @@ public partial class HudWindow : Window
         Composer.Text = string.Empty;
         ClearImagePreview();
         RenderTranscript();
-        AnswerTextBlock.Document = MarkdownRenderer.Render(string.Empty, null);
+        BeginStreamingDocument();
+        TurnErrorBorder.Visibility = Visibility.Collapsed;
         CopyButton.Visibility = Visibility.Collapsed;
         OpenFileButton.Visibility = Visibility.Collapsed;
         CancelButton.Visibility = Visibility.Visible;
-        AskButton.Content = _settings.SelectedEngine == EngineKind.Pi ? "Steer" : "Queue";
-        QueueButton.Visibility = _settings.SelectedEngine == EngineKind.Pi
+        AskButton.Content = "Queue";
+        AskButton.ToolTip = "Queue as the next turn (Ctrl+Enter)";
+        SteerButton.Visibility = _settings.SelectedEngine == EngineKind.Pi
             ? Visibility.Visible
             : Visibility.Collapsed;
+        NewButton.IsEnabled = false;
+
+        if (_pill is { IsVisible: true })
+            _pill.SetRunning($"{_activityLabel} · 0.0s");
 
         StartPulse();
         StartElapsedTimer();
@@ -464,6 +538,7 @@ public partial class HudWindow : Window
         turn.DurationText = AnswerArchive.FormatDuration(result.DurationSeconds);
         turn.TokenSummary = result.TokenUsage?.Summary;
         var hasAnswer = !string.IsNullOrWhiteSpace(result.Text);
+        string? archiveError = null;
         if (result.Model is { Length: > 0 } model)
             _conversation.Model = model;
 
@@ -471,7 +546,7 @@ public partial class HudWindow : Window
         {
             turn.Status = ConversationTurnStatus.Completed;
             EnsureConversationTitle();
-            ArchiveConversation();
+            archiveError = ArchiveConversation();
         }
         else if (result.Status == EngineTurnStatus.Interrupted)
         {
@@ -483,6 +558,9 @@ public partial class HudWindow : Window
             turn.Error = result.Error ?? (hasAnswer ? "The turn failed." : "The turn ended without an answer.");
             RestoreTurnImage(turn);
         }
+
+        SettleAnswerDocument(turn.Answer);
+        ShowCurrentTurnError(turn.Error);
 
         CopyButton.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
         OpenFileButton.Visibility = turn.ArchivePath is null
@@ -499,11 +577,15 @@ public partial class HudWindow : Window
         }
         else if (turn.Status == ConversationTurnStatus.Failed)
         {
-            SetStatus(turn.Error ?? "Turn failed", dim: false);
+            SetStatus(turn.Error ?? "Turn failed", dim: false, isError: true);
+        }
+        else if (archiveError is not null)
+        {
+            SetStatus($"Done · could not save: {archiveError}", dim: false, isError: true);
         }
         else if (turn.ArchivePath is null)
         {
-            SetStatus($"Done in {result.DurationSeconds:F1}s{usage} · Not saved", dim: false);
+            SetStatus($"Done in {result.DurationSeconds:F1}s{usage} · Not saved", dim: false, isError: true);
         }
         else
         {
@@ -512,7 +594,17 @@ public partial class HudWindow : Window
         ActivityExpander.IsExpanded = false;
 
         if (_pill is { IsVisible: true })
-            _pill.SetText($"Done · {result.DurationSeconds:F1}s");
+        {
+            var pillText = turn.Status switch
+            {
+                ConversationTurnStatus.Completed => $"Done · {result.DurationSeconds:F1}s",
+                ConversationTurnStatus.Interrupted => $"Interrupted · {result.DurationSeconds:F1}s",
+                _ => $"Failed · {result.DurationSeconds:F1}s",
+            };
+            _pill.SetSettled(
+                pillText,
+                autoHide: turn.Status is ConversationTurnStatus.Completed or ConversationTurnStatus.Interrupted);
+        }
 
         EndRunAndDrainQueue();
     }
@@ -528,10 +620,12 @@ public partial class HudWindow : Window
         turn.Status = ConversationTurnStatus.Failed;
         turn.Error = message;
         RestoreTurnImage(turn);
-        SetStatus(message, dim: false);
+        SettleAnswerDocument(turn.Answer);
+        ShowCurrentTurnError(message);
+        SetStatus(message, dim: false, isError: true);
 
         if (_pill is { IsVisible: true })
-            _pill.SetText(message);
+            _pill.SetSettled("Failed · open for details", autoHide: false);
 
         ActivityExpander.IsExpanded = false;
         RetryButton.Visibility = Visibility.Visible;
@@ -545,7 +639,9 @@ public partial class HudWindow : Window
         _running = false;
         AskButton.IsEnabled = true;
         AskButton.Content = "Ask";
-        QueueButton.Visibility = Visibility.Collapsed;
+        AskButton.ToolTip = "Ctrl+Enter";
+        SteerButton.Visibility = Visibility.Collapsed;
+        NewButton.IsEnabled = true;
         GearButton.IsEnabled = true;
         CancelButton.IsEnabled = true;
         CancelButton.Visibility = Visibility.Collapsed;
@@ -652,11 +748,18 @@ public partial class HudWindow : Window
         _pill?.Close();
     }
 
-    private void OnCopyClick(object? sender, RoutedEventArgs e)
+    private async void OnCopyClick(object? sender, RoutedEventArgs e)
     {
         var answer = _currentTurn?.Answer ?? AnswerText();
-        if (answer.Length > 0)
-            Clipboard.SetText(answer);
+        if (answer.Length == 0)
+            return;
+
+        Clipboard.SetText(answer);
+        var version = ++_copyFeedbackVersion;
+        CopyButton.Content = "Copied";
+        await Task.Delay(TimeSpan.FromMilliseconds(1500));
+        if (version == _copyFeedbackVersion)
+            CopyButton.Content = "Copy";
     }
 
     private void OnOpenFileClick(object? sender, RoutedEventArgs e)
@@ -671,19 +774,20 @@ public partial class HudWindow : Window
     private void CollapseToPill()
     {
         // The pill represents an active run, so it inherits the capture shield.
+        var monitor = MonitorFromWindow(
+            new WindowInteropHelper(this).Handle,
+            MonitorDefaultToNearest);
         Hide();
 
         var pill = EnsurePill();
+        pill.SetRunning($"{_activityLabel} · {_stopwatch.Elapsed.TotalSeconds:F1}s");
         // EnsurePill creates the native handle, so apply affinity before the
         // window becomes visible. Disabled shielding explicitly removes it.
         ShieldPill(ScreenShield.ShouldApply(_running, _settings.Shield));
         pill.Show();
         ReconcileScreenShield();
         // SizeToContent computes size during Show, so position afterwards.
-        pill.Left = SystemParameters.WorkArea.Left +
-                    (SystemParameters.WorkArea.Width - pill.ActualWidth) / 2;
-        pill.Top = SystemParameters.WorkArea.Top + 8;
-        pill.Activate();
+        PositionWindowAtTopCenter(pill, monitor, topInset: 8);
     }
 
     private PillWindow EnsurePill()
@@ -692,7 +796,6 @@ public partial class HudWindow : Window
         {
             _pill = new PillWindow { Owner = this };
             _pill.ReopenRequested += OnPillReopenRequested;
-            _pill.Deactivated += (_, _) => _pill?.Hide();
         }
 
         return _pill;
@@ -716,7 +819,6 @@ public partial class HudWindow : Window
 
         ReloadSettings();
         ReconcileScreenShield();
-        SetStatus("Ready", dim: true);
         SettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -737,7 +839,7 @@ public partial class HudWindow : Window
         _settings.Topmost = loaded.Topmost;
 
         Topmost = _settings.Topmost;
-        EngineTextBlock.Text = _settings.SelectedEngine.DisplayName();
+        UpdateEngineLabel();
         if (engineChanged)
         {
             var previous = _engine;
@@ -794,6 +896,10 @@ public partial class HudWindow : Window
 
     private void StartPulse()
     {
+        StatusDot.Visibility = Visibility.Visible;
+        if (!SystemParameters.ClientAreaAnimation)
+            return;
+
         var animation = new DoubleAnimation
         {
             From = 1.0,
@@ -804,11 +910,11 @@ public partial class HudWindow : Window
 
         var storyboard = new Storyboard();
         storyboard.Children.Add(animation);
-        Storyboard.SetTarget(animation, StatusTextBlock);
+        Storyboard.SetTarget(animation, StatusDot);
         Storyboard.SetTargetProperty(animation, new PropertyPath("Opacity"));
         storyboard.RepeatBehavior = RepeatBehavior.Forever;
 
-        storyboard.Begin(StatusTextBlock, true);
+        storyboard.Begin(StatusDot, true);
         _pulse = storyboard;
     }
 
@@ -816,12 +922,13 @@ public partial class HudWindow : Window
     {
         if (_pulse is not null)
         {
-            _pulse.Stop(StatusTextBlock);
+            _pulse.Stop(StatusDot);
             _pulse = null;
         }
 
-        StatusTextBlock.BeginAnimation(OpacityProperty, null);
-        StatusTextBlock.Opacity = 1.0;
+        StatusDot.BeginAnimation(OpacityProperty, null);
+        StatusDot.Opacity = 1.0;
+        StatusDot.Visibility = Visibility.Collapsed;
     }
 
     private void StartElapsedTimer()
@@ -896,7 +1003,7 @@ public partial class HudWindow : Window
             if (images.FirstOrDefault() is { } restored)
                 RestoreImage(restored);
             RenderPending();
-            SetStatus(ex.Message, dim: false);
+            SetStatus(ex.Message, dim: false, isError: true);
         }
     }
 
@@ -946,11 +1053,12 @@ public partial class HudWindow : Window
             case EngineSignal.SessionTitle(var title) when !string.IsNullOrWhiteSpace(title):
                 _conversation.Title = title;
                 SessionTitleTextBlock.Text = title;
-                if (_conversation.CompletedArchiveTurns().Count > 0)
-                    ArchiveConversation();
+                if (_conversation.CompletedArchiveTurns().Count > 0 &&
+                    ArchiveConversation() is { } archiveError)
+                    SetStatus($"Could not save: {archiveError}", dim: false, isError: true);
                 break;
             case EngineSignal.SessionEnded(var reason) when reason is not null && !_running:
-                SetStatus(reason, dim: false);
+                SetStatus(reason, dim: false, isError: true);
                 break;
         }
     }
@@ -972,11 +1080,11 @@ public partial class HudWindow : Window
             _ = _engine.SetNameAsync(title);
     }
 
-    private void ArchiveConversation()
+    private string? ArchiveConversation()
     {
         var turns = _conversation.CompletedArchiveTurns();
         if (turns.Count == 0)
-            return;
+            return null;
         try
         {
             var archived = AnswerArchive.WriteConversation(
@@ -991,10 +1099,11 @@ public partial class HudWindow : Window
             foreach (var turn in _conversation.Turns.Where(item =>
                          item.Status == ConversationTurnStatus.Completed))
                 turn.ArchivePath = archived.MarkdownPath;
+            return null;
         }
         catch (Exception ex)
         {
-            SetStatus($"Done · could not save: {ex.Message}", dim: false);
+            return ex.Message;
         }
     }
 
@@ -1016,19 +1125,75 @@ public partial class HudWindow : Window
                 continue;
             }
 
-            var status = turn.Status switch
-            {
-                ConversationTurnStatus.Completed => "Done",
-                ConversationTurnStatus.Failed => "Failed",
-                ConversationTurnStatus.Interrupted => "Interrupted",
-                _ => "Running",
-            };
             var isExpanded = _expandedTurns.Contains(turn.Id);
+            var headerContent = new Grid();
+            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var chevron = new TextBlock
+            {
+                Text = isExpanded ? "\uE70D" : "\uE76C",
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 10,
+                Margin = new Thickness(0, 1, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var question = new TextBlock
+            {
+                Text = turn.Question,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = turn.Question,
+            };
+            Grid.SetColumn(question, 1);
+            headerContent.Children.Add(chevron);
+            headerContent.Children.Add(question);
+
+            if (turn.DurationText is { } duration)
+            {
+                var durationText = new TextBlock
+                {
+                    Text = duration,
+                    Margin = new Thickness(10, 0, 0, 0),
+                    Foreground = (Brush)FindResource("DimBrush"),
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Grid.SetColumn(durationText, 2);
+                headerContent.Children.Add(durationText);
+            }
+
+            if (turn.Status is ConversationTurnStatus.Failed or ConversationTurnStatus.Interrupted)
+            {
+                var status = turn.Status == ConversationTurnStatus.Failed ? "Failed" : "Interrupted";
+                var badge = new Border
+                {
+                    Background = turn.Status == ConversationTurnStatus.Failed
+                        ? (Brush)FindResource("ErrorBackgroundBrush")
+                        : (Brush)FindResource("HoverBrush"),
+                    CornerRadius = new CornerRadius(4),
+                    Margin = new Thickness(10, 0, 0, 0),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Child = new TextBlock
+                    {
+                        Text = status,
+                        Foreground = turn.Status == ConversationTurnStatus.Failed
+                            ? (Brush)FindResource("ErrorBrush")
+                            : (Brush)FindResource("DimBrush"),
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                    },
+                };
+                Grid.SetColumn(badge, 3);
+                headerContent.Children.Add(badge);
+            }
+
             var header = new Button
             {
-                Content = $"{(isExpanded ? "⌄" : "›")}  {status}  ·  {turn.Question}" +
-                          (turn.DurationText is null ? string.Empty : $"  ·  {turn.DurationText}"),
-                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Content = headerContent,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(8, 6, 8, 0),
                 ToolTip = "Expand or collapse this turn",
             };
@@ -1042,22 +1207,42 @@ public partial class HudWindow : Window
 
             if (isExpanded)
             {
-                var answer = new RichTextBox
+                var details = new StackPanel();
+                if (!string.IsNullOrWhiteSpace(turn.Answer))
                 {
-                    Document = MarkdownRenderer.Render(
-                        turn.Error ?? turn.Answer,
-                        turn.Status == ConversationTurnStatus.Failed
-                            ? (Brush)FindResource("DimBrush")
-                            : (Brush)FindResource("TextBrush")),
-                    IsReadOnly = true,
-                    IsDocumentEnabled = false,
-                    BorderThickness = new Thickness(0),
-                    Background = Brushes.Transparent,
-                    Padding = new Thickness(14, 8, 14, 4),
-                    MaxHeight = 220,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                };
-                PreviousTurnsPanel.Children.Add(answer);
+                    var answer = new RichTextBox
+                    {
+                        Document = MarkdownRenderer.Render(turn.Answer, (Brush)FindResource("TextBrush")),
+                        IsReadOnly = true,
+                        IsDocumentEnabled = false,
+                        BorderThickness = new Thickness(0),
+                        Background = Brushes.Transparent,
+                        Padding = new Thickness(14, 8, 14, 4),
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    };
+                    answer.PreviewMouseWheel += ForwardTranscriptMouseWheel;
+                    details.Children.Add(answer);
+                }
+
+                if (!string.IsNullOrWhiteSpace(turn.Error))
+                {
+                    details.Children.Add(new Border
+                    {
+                        Margin = new Thickness(14, 4, 14, 8),
+                        Padding = new Thickness(9, 7, 9, 7),
+                        Background = (Brush)FindResource("ErrorBackgroundBrush"),
+                        CornerRadius = new CornerRadius(6),
+                        ToolTip = turn.Error,
+                        Child = new TextBlock
+                        {
+                            Text = turn.Error,
+                            Foreground = (Brush)FindResource("ErrorBrush"),
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    });
+                }
+                PreviousTurnsPanel.Children.Add(details);
             }
         }
 
@@ -1073,14 +1258,63 @@ public partial class HudWindow : Window
 
     private void RenderPending()
     {
+        PendingMessagesPanel.Children.Clear();
         if (_conversation.Pending.Count == 0)
         {
-            PendingTextBlock.Visibility = Visibility.Collapsed;
+            PendingBorder.Visibility = Visibility.Collapsed;
             return;
         }
-        PendingTextBlock.Text = string.Join("  ·  ", _conversation.Pending.Select(item =>
-            $"{(item.Delivery == PendingDelivery.Steering ? "Steering" : "Queued")}: {item.Text}"));
-        PendingTextBlock.Visibility = Visibility.Visible;
+
+        foreach (var item in _conversation.Pending)
+        {
+            var row = new Grid { Margin = new Thickness(0, 2, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var delivery = new TextBlock
+            {
+                Text = item.Delivery == PendingDelivery.Steering ? "Steering" : "Queued",
+                Foreground = (Brush)FindResource("DimBrush"),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var text = new TextBlock
+            {
+                Text = item.Text,
+                Foreground = (Brush)FindResource("TextBrush"),
+                FontSize = 11,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                ToolTip = item.Text,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(text, 1);
+            if (item.Delivery == PendingDelivery.Queued)
+            {
+                var remove = new Button
+                {
+                    Content = "×",
+                    Width = 24,
+                    Height = 24,
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    ToolTip = "Remove queued message",
+                };
+                remove.Click += (_, _) =>
+                {
+                    _conversation.RemovePending(item.Id);
+                    RenderPending();
+                };
+                Grid.SetColumn(remove, 2);
+                row.Children.Add(remove);
+            }
+            row.Children.Add(delivery);
+            row.Children.Add(text);
+            PendingMessagesPanel.Children.Add(row);
+        }
+        PendingBorder.Visibility = Visibility.Visible;
     }
 
     private void RetryFailedTurn()
@@ -1105,7 +1339,7 @@ public partial class HudWindow : Window
         }
         ClearConversationUi();
         SetStatus(resetError is null ? "New conversation" : $"New conversation · {resetError}",
-            dim: resetError is null);
+            dim: resetError is null, isError: resetError is not null);
     }
 
     private void ClearConversationUi()
@@ -1122,8 +1356,10 @@ public partial class HudWindow : Window
         ClearImagePreview();
         ContextTextBlock.Text = string.Empty;
         CopyButton.Visibility = Visibility.Collapsed;
+        CopyButton.Content = "Copy";
         OpenFileButton.Visibility = Visibility.Collapsed;
         RetryButton.Visibility = Visibility.Collapsed;
+        TurnErrorBorder.Visibility = Visibility.Collapsed;
         ActivityExpander.Visibility = Visibility.Collapsed;
         ThinkingTextBlock.Text = string.Empty;
         ToolOutputTextBlock.Text = string.Empty;
@@ -1185,22 +1421,296 @@ public partial class HudWindow : Window
 
     // ── Status helpers ──────────────────────────────────────────────────
 
-    private void SetStatus(string text, bool dim)
+    private void SetStatus(string text, bool dim, bool isError = false)
     {
         StatusTextBlock.Text = text;
-        StatusTextBlock.Foreground = dim
-            ? (Brush)FindResource("DimBrush")
-            : (Brush)FindResource("TextBrush");
+        StatusTextBlock.Foreground = isError
+            ? (Brush)FindResource("ErrorBrush")
+            : dim
+                ? (Brush)FindResource("DimBrush")
+                : (Brush)FindResource("TextBrush");
+        StatusBorder.Background = isError
+            ? (Brush)FindResource("ErrorBackgroundBrush")
+            : Brushes.Transparent;
+        StatusBorder.ToolTip = isError ? text : null;
+        StatusTextBlock.ToolTip = isError ? text : null;
     }
 
     private void AppendAnswerText(string text, bool dim)
     {
+        var wasAtBottom = TranscriptScrollViewer.ScrollableHeight -
+            TranscriptScrollViewer.VerticalOffset <= 3;
         _answerBuilder.Append(text);
         if (_currentTurn is not null)
             _currentTurn.Answer += text;
-        AnswerTextBlock.Document = MarkdownRenderer.Render(
-            _answerBuilder.ToString(),
+
+        _streamingParagraph ??= BeginStreamingDocument();
+        AppendStreamingRun(
+            _streamingParagraph,
+            text,
             dim ? (Brush)FindResource("DimBrush") : (Brush)FindResource("TextBrush"));
-        AnswerTextBlock.ScrollToEnd();
+
+        if (wasAtBottom)
+        {
+            TranscriptScrollViewer.UpdateLayout();
+            TranscriptScrollViewer.ScrollToEnd();
+        }
     }
+
+    internal static void AppendStreamingRun(Paragraph paragraph, string text, Brush brush)
+    {
+        if (paragraph.Inlines.LastInline is Run lastRun && Equals(lastRun.Foreground, brush))
+        {
+            lastRun.Text += text;
+            return;
+        }
+
+        paragraph.Inlines.Add(new Run(text) { Foreground = brush });
+    }
+
+    private Paragraph BeginStreamingDocument()
+    {
+        _markdownSettlementPending = false;
+        var paragraph = new Paragraph
+        {
+            Margin = new Thickness(0, 0, 0, 10),
+            Foreground = (Brush)FindResource("TextBrush"),
+        };
+        AnswerTextBlock.Document = new FlowDocument(paragraph)
+        {
+            PagePadding = new Thickness(0),
+            FontSize = 14,
+            LineHeight = 21,
+        };
+        _streamingParagraph = paragraph;
+        return paragraph;
+    }
+
+    private void SettleAnswerDocument(string markdown)
+    {
+        if (!AnswerTextBlock.Selection.IsEmpty)
+        {
+            _markdownSettlementPending = true;
+            return;
+        }
+
+        var wasAtBottom = TranscriptScrollViewer.ScrollableHeight -
+            TranscriptScrollViewer.VerticalOffset <= 3;
+        _markdownSettlementPending = false;
+        _streamingParagraph = null;
+        AnswerTextBlock.Document = MarkdownRenderer.Render(markdown, (Brush)FindResource("TextBrush"));
+        if (wasAtBottom)
+        {
+            TranscriptScrollViewer.UpdateLayout();
+            TranscriptScrollViewer.ScrollToEnd();
+        }
+    }
+
+    private void ShowCurrentTurnError(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            TurnErrorBorder.Visibility = Visibility.Collapsed;
+            TurnErrorBorder.ToolTip = null;
+            return;
+        }
+
+        TurnErrorTextBlock.Text = message;
+        TurnErrorBorder.ToolTip = message;
+        TurnErrorTextBlock.ToolTip = message;
+        TurnErrorBorder.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateEngineLabel()
+    {
+        if (_settings.SelectedEngine == EngineKind.Droid)
+        {
+            var autonomy = string.IsNullOrWhiteSpace(_settings.Autonomy)
+                ? "Default"
+                : char.ToUpperInvariant(_settings.Autonomy[0]) + _settings.Autonomy[1..];
+            EngineTextBlock.Text = $"Droid · Autonomy: {autonomy}";
+            return;
+        }
+
+        EngineTextBlock.Text = _settings.SelectedEngine.DisplayName();
+    }
+
+    private void PositionForOpen()
+    {
+        if (!GetCursorPos(out var cursor))
+        {
+            Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - Width) / 2;
+            Top = SystemParameters.WorkArea.Top;
+            return;
+        }
+
+        var monitor = MonitorFromPoint(cursor, MonitorDefaultToNearest);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var handle = new WindowInteropHelper(this).Handle;
+        if (monitor == IntPtr.Zero || handle == IntPtr.Zero ||
+            !GetMonitorInfo(monitor, ref info) || !GetWindowRect(handle, out var windowRect))
+            return;
+
+        var placement = PlacementStore.Load();
+        var restorePlacement = placement is { Version: PlacementStore.CurrentVersion } &&
+            Contains(info.Work, placement.X + 20, placement.Y + 20);
+        var x = restorePlacement
+            ? placement!.X
+            : CenteredLeft(info.Work, windowRect);
+        var y = restorePlacement ? placement!.Y : info.Work.Top;
+
+        // Native monitor coordinates are physical virtual-desktop pixels. Moving
+        // the HWND in that same coordinate space avoids WPF's ambiguous Left/Top
+        // conversion when adjacent monitors use different scales.
+        MoveWindowToPixels(handle, x, y);
+
+        if (!GetWindowRect(handle, out windowRect))
+            return;
+
+        var targetDpi = Math.Max(GetDpiForWindow(handle), 96u);
+        var minimumVisibleHeight = (int)Math.Round(80 * targetDpi / 96d);
+        x = restorePlacement
+            ? Math.Clamp(x, info.Work.Left, Math.Max(info.Work.Left, info.Work.Right - WidthOf(windowRect)))
+            : CenteredLeft(info.Work, windowRect);
+        y = Math.Clamp(y, info.Work.Top, Math.Max(info.Work.Top, info.Work.Bottom - minimumVisibleHeight));
+        MoveWindowToPixels(handle, x, y);
+    }
+
+    private void SavePlacement()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != IntPtr.Zero && GetWindowRect(handle, out var rect))
+            PlacementStore.Save(rect.Left, rect.Top);
+    }
+
+    private static void PositionWindowAtTopCenter(Window window, IntPtr monitor, double topInset)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var handle = new WindowInteropHelper(window).Handle;
+        if (monitor == IntPtr.Zero || handle == IntPtr.Zero ||
+            !GetMonitorInfo(monitor, ref info) || !GetWindowRect(handle, out var windowRect))
+            return;
+
+        MoveWindowToPixels(
+            handle,
+            CenteredLeft(info.Work, windowRect),
+            info.Work.Top);
+
+        if (!GetWindowRect(handle, out windowRect))
+            return;
+
+        var targetDpi = Math.Max(GetDpiForWindow(handle), 96u);
+        var insetPixels = (int)Math.Round(topInset * targetDpi / 96d);
+        MoveWindowToPixels(
+            handle,
+            CenteredLeft(info.Work, windowRect),
+            info.Work.Top + insetPixels);
+    }
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    private static int WidthOf(NativeRect rect) => rect.Right - rect.Left;
+
+    private static int CenteredLeft(NativeRect workArea, NativeRect window) =>
+        Math.Max(workArea.Left, workArea.Left + (WidthOf(workArea) - WidthOf(window)) / 2);
+
+    private static bool Contains(NativeRect rect, int x, int y) =>
+        x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom;
+
+    private static void MoveWindowToPixels(IntPtr handle, int x, int y) =>
+        SetWindowPos(handle, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(
+        IntPtr window,
+        IntPtr insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags);
+
+    private static class PlacementStore
+    {
+        public const int CurrentVersion = 2;
+
+        private static readonly string FilePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "AskDroid", "hud-placement.json");
+
+        public static Placement? Load()
+        {
+            try
+            {
+                return File.Exists(FilePath)
+                    ? JsonSerializer.Deserialize<Placement>(File.ReadAllText(FilePath))
+                    : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static void Save(int x, int y)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                File.WriteAllText(FilePath, JsonSerializer.Serialize(new Placement(x, y, CurrentVersion)));
+            }
+            catch
+            {
+                // Placement persistence is best-effort.
+            }
+        }
+    }
+
+    private sealed record Placement(int X, int Y, int Version);
 }
