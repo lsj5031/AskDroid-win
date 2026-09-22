@@ -15,8 +15,15 @@ internal static partial class MarkdownRenderer
 {
     private static readonly Regex InlinePattern = InlineMarkdown();
 
-    public static FlowDocument Render(string markdown, Brush? defaultBrush)
+    public static FlowDocument Render(
+        string markdown,
+        Brush? defaultBrush,
+        Brush? codeBackgroundBrush = null,
+        FontFamily? codeFontFamily = null)
     {
+        codeBackgroundBrush ??= FindApplicationResource<Brush>("CodeBackgroundBrush");
+        codeFontFamily ??= FindApplicationResource<FontFamily>("CodeFontFamily");
+
         var document = new FlowDocument
         {
             PagePadding = new Thickness(0),
@@ -29,6 +36,7 @@ internal static partial class MarkdownRenderer
 
         var lines = markdown.Replace("\r\n", "\n").Split('\n');
         Paragraph? paragraph = null;
+        List? list = null;
         var inCodeBlock = false;
         var code = new StringBuilder();
 
@@ -36,14 +44,14 @@ internal static partial class MarkdownRenderer
         {
             if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
             {
+                paragraph = null;
+                list = null;
                 if (inCodeBlock)
                 {
-                    document.Blocks.Add(new Paragraph(new Run(code.ToString()))
-                    {
-                        FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                        Background = new SolidColorBrush(Color.FromArgb(18, 27, 38, 53)),
-                        Padding = new Thickness(8),
-                    });
+                    document.Blocks.Add(CreateCodeBlock(
+                        code.ToString(),
+                        codeBackgroundBrush,
+                        codeFontFamily));
                     code.Clear();
                 }
                 inCodeBlock = !inCodeBlock;
@@ -56,12 +64,18 @@ internal static partial class MarkdownRenderer
                 continue;
             }
 
-            if (TryAddSpecialLine(document, line, defaultBrush))
+            if (TryAddSpecialLine(
+                    document,
+                    line,
+                    defaultBrush,
+                    codeFontFamily,
+                    ref list))
             {
                 paragraph = null;
                 continue;
             }
 
+            list = null;
             if (string.IsNullOrWhiteSpace(line))
             {
                 paragraph = null;
@@ -69,25 +83,56 @@ internal static partial class MarkdownRenderer
             }
 
             paragraph ??= new Paragraph { Margin = new Thickness(0, 0, 0, 10) };
-            AddInline(paragraph.Inlines, line, defaultBrush);
+            AddInline(paragraph.Inlines, line, defaultBrush, codeFontFamily);
             paragraph.Inlines.Add(new LineBreak());
             if (!document.Blocks.Contains(paragraph))
                 document.Blocks.Add(paragraph);
         }
 
         if (inCodeBlock && code.Length > 0)
-            document.Blocks.Add(new Paragraph(new Run(code.ToString()))
-            {
-                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                Padding = new Thickness(8),
-            });
+            document.Blocks.Add(CreateCodeBlock(
+                code.ToString(),
+                codeBackgroundBrush,
+                codeFontFamily));
 
         return document;
     }
 
-    private static bool TryAddSpecialLine(FlowDocument document, string line, Brush? brush)
+    private static bool TryAddSpecialLine(
+        FlowDocument document,
+        string line,
+        Brush? brush,
+        FontFamily? codeFontFamily,
+        ref List? list)
     {
         var trimmed = line.TrimStart();
+        if (trimmed.StartsWith("- ", StringComparison.Ordinal) ||
+            trimmed.StartsWith("* ", StringComparison.Ordinal))
+        {
+            AddListItem(
+                document,
+                ref list,
+                TextMarkerStyle.Disc,
+                trimmed[2..],
+                brush,
+                codeFontFamily);
+            return true;
+        }
+
+        if (Regex.IsMatch(trimmed, @"^\d+\.\s"))
+        {
+            var text = trimmed[(trimmed.IndexOf('.') + 2)..];
+            AddListItem(
+                document,
+                ref list,
+                TextMarkerStyle.Decimal,
+                text,
+                brush,
+                codeFontFamily);
+            return true;
+        }
+
+        list = null;
         if (trimmed.StartsWith("# ", StringComparison.Ordinal))
         {
             document.Blocks.Add(new Paragraph(new Bold(new Run(trimmed[2..])))
@@ -112,34 +157,37 @@ internal static partial class MarkdownRenderer
             return true;
         }
 
-        if (trimmed.StartsWith("- ", StringComparison.Ordinal) ||
-            trimmed.StartsWith("* ", StringComparison.Ordinal))
-        {
-            var itemParagraph = new Paragraph();
-            AddInline(itemParagraph.Inlines, trimmed[2..], brush);
-            var listItem = new ListItem(itemParagraph);
-            var list = new List { MarkerStyle = TextMarkerStyle.Disc, Margin = new Thickness(0, 0, 0, 6) };
-            list.ListItems.Add(listItem);
-            document.Blocks.Add(list);
-            return true;
-        }
-
-        if (Regex.IsMatch(trimmed, @"^\d+\.\s"))
-        {
-            var text = trimmed[(trimmed.IndexOf('.') + 2)..];
-            var itemParagraph = new Paragraph();
-            AddInline(itemParagraph.Inlines, text, brush);
-            var listItem = new ListItem(itemParagraph);
-            var list = new List { MarkerStyle = TextMarkerStyle.Decimal, Margin = new Thickness(0, 0, 0, 6) };
-            list.ListItems.Add(listItem);
-            document.Blocks.Add(list);
-            return true;
-        }
-
         return false;
     }
 
-    private static void AddInline(InlineCollection inlines, string text, Brush? brush)
+    private static void AddListItem(
+        FlowDocument document,
+        ref List? list,
+        TextMarkerStyle markerStyle,
+        string text,
+        Brush? brush,
+        FontFamily? codeFontFamily)
+    {
+        if (list is null || list.MarkerStyle != markerStyle)
+        {
+            list = new List
+            {
+                MarkerStyle = markerStyle,
+                Margin = new Thickness(0, 0, 0, 6),
+            };
+            document.Blocks.Add(list);
+        }
+
+        var itemParagraph = new Paragraph { Margin = new Thickness(0) };
+        AddInline(itemParagraph.Inlines, text, brush, codeFontFamily);
+        list.ListItems.Add(new ListItem(itemParagraph));
+    }
+
+    private static void AddInline(
+        InlineCollection inlines,
+        string text,
+        Brush? brush,
+        FontFamily? codeFontFamily)
     {
         var position = 0;
         foreach (Match match in InlinePattern.Matches(text))
@@ -152,11 +200,12 @@ internal static partial class MarkdownRenderer
             else if (match.Groups[3].Success)
                 inlines.Add(new Italic(new Run(match.Groups[4].Value)) { Foreground = brush });
             else
-                inlines.Add(new Run(match.Groups[6].Value)
-                {
-                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                    Foreground = brush,
-                });
+            {
+                var codeRun = new Run(match.Groups[6].Value) { Foreground = brush };
+                if (codeFontFamily is not null)
+                    codeRun.FontFamily = codeFontFamily;
+                inlines.Add(codeRun);
+            }
 
             position = match.Index + match.Length;
         }
@@ -167,4 +216,32 @@ internal static partial class MarkdownRenderer
 
     [GeneratedRegex(@"(\*\*(.+?)\*\*)|(\*(.+?)\*)|(`(.+?)`)")]
     private static partial Regex InlineMarkdown();
+
+    private static Paragraph CreateCodeBlock(
+        string code,
+        Brush? background,
+        FontFamily? fontFamily)
+    {
+        var paragraph = new Paragraph(new Run(code))
+        {
+            Padding = new Thickness(8),
+        };
+        if (background is not null)
+            paragraph.Background = background;
+        if (fontFamily is not null)
+            paragraph.FontFamily = fontFamily;
+        return paragraph;
+    }
+
+    private static T? FindApplicationResource<T>(object key) where T : class
+    {
+        try
+        {
+            return Application.Current?.TryFindResource(key) as T;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
 }
