@@ -119,6 +119,67 @@ public class MarkdownRendererTests
         Assert.Equal("after", new TextRange(blocks[2].ContentStart, blocks[2].ContentEnd).Text.Trim());
     }
 
+    [Fact]
+    public void Render_GfmTableCreatesAlignedRowsWithInlineFormatting()
+    {
+        const string markdown = """
+            Intro
+
+            | 帖子说法 | 数据印证 |
+            | :--- | ---: |
+            | **中高级开发也在失业** | `Indeed|BLS` 显示下降 19% |
+            | 学历\|经验 | 部分成立 |
+
+            After
+            """;
+        var border = new SolidColorBrush(Colors.Gray);
+
+        var blocks = MarkdownRenderer.Render(
+            markdown,
+            Brushes.Black,
+            tableBorderBrush: border).Blocks.Cast<Block>().ToArray();
+
+        Assert.Collection(
+            blocks,
+            block => Assert.IsType<Paragraph>(block),
+            block =>
+            {
+                var table = Assert.IsType<Table>(block);
+                Assert.Equal(2, table.Columns.Count);
+                var rows = Assert.Single(table.RowGroups).Rows.Cast<TableRow>().ToArray();
+                Assert.Equal(3, rows.Length);
+
+                var headerLeft = Assert.IsType<Paragraph>(Assert.Single(rows[0].Cells[0].Blocks));
+                var headerRight = Assert.IsType<Paragraph>(Assert.Single(rows[0].Cells[1].Blocks));
+                Assert.Equal(TextAlignment.Left, headerLeft.TextAlignment);
+                Assert.Equal(TextAlignment.Right, headerRight.TextAlignment);
+                Assert.IsType<Bold>(Assert.Single(headerLeft.Inlines));
+
+                var firstValue = Assert.IsType<Paragraph>(Assert.Single(rows[1].Cells[0].Blocks));
+                Assert.IsType<Bold>(Assert.Single(firstValue.Inlines));
+                var evidence = Assert.IsType<Paragraph>(Assert.Single(rows[1].Cells[1].Blocks));
+                Assert.Contains(evidence.Inlines.Cast<Inline>(), inline =>
+                    inline is Run run && run.Text == "Indeed|BLS");
+
+                var escapedPipe = Assert.IsType<Paragraph>(Assert.Single(rows[2].Cells[0].Blocks));
+                Assert.Equal(
+                    "学历|经验",
+                    new TextRange(escapedPipe.ContentStart, escapedPipe.ContentEnd).Text.Trim());
+                Assert.Same(border, rows[0].Cells[0].BorderBrush);
+            },
+            block => Assert.IsType<Paragraph>(block));
+    }
+
+    [Fact]
+    public void Render_PipeTextWithoutDelimiterRowRemainsAParagraph()
+    {
+        var blocks = MarkdownRenderer.Render(
+            "This | is ordinary prose\nnot | a delimiter",
+            Brushes.Black).Blocks.Cast<Block>().ToArray();
+
+        Assert.IsType<Paragraph>(Assert.Single(blocks));
+    }
+
     private static void AssertList(Block block, TextMarkerStyle markerStyle, int itemCount)
     {
         var list = Assert.IsType<DocumentList>(block);

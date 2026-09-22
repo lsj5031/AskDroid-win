@@ -19,10 +19,12 @@ internal static partial class MarkdownRenderer
         string markdown,
         Brush? defaultBrush,
         Brush? codeBackgroundBrush = null,
-        FontFamily? codeFontFamily = null)
+        FontFamily? codeFontFamily = null,
+        Brush? tableBorderBrush = null)
     {
         codeBackgroundBrush ??= FindApplicationResource<Brush>("CodeBackgroundBrush");
         codeFontFamily ??= FindApplicationResource<FontFamily>("CodeFontFamily");
+        tableBorderBrush ??= FindApplicationResource<Brush>("FieldBorderBrush");
 
         var document = new FlowDocument
         {
@@ -40,8 +42,9 @@ internal static partial class MarkdownRenderer
         var inCodeBlock = false;
         var code = new StringBuilder();
 
-        foreach (var line in lines)
+        for (var lineIndex = 0; lineIndex < lines.Length; lineIndex++)
         {
+            var line = lines[lineIndex];
             if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
             {
                 paragraph = null;
@@ -61,6 +64,22 @@ internal static partial class MarkdownRenderer
             if (inCodeBlock)
             {
                 code.AppendLine(line);
+                continue;
+            }
+
+            if (TryCreateTable(
+                    lines,
+                    lineIndex,
+                    defaultBrush,
+                    tableBorderBrush,
+                    codeFontFamily,
+                    out var table,
+                    out var consumedLines))
+            {
+                paragraph = null;
+                list = null;
+                document.Blocks.Add(table);
+                lineIndex += consumedLines - 1;
                 continue;
             }
 
@@ -96,6 +115,215 @@ internal static partial class MarkdownRenderer
                 codeFontFamily));
 
         return document;
+    }
+
+    private static bool TryCreateTable(
+        string[] lines,
+        int startIndex,
+        Brush? brush,
+        Brush? borderBrush,
+        FontFamily? codeFontFamily,
+        out Table table,
+        out int consumedLines)
+    {
+        table = null!;
+        consumedLines = 0;
+        if (startIndex + 1 >= lines.Length)
+            return false;
+
+        var headers = ParseTableCells(lines[startIndex], out var headerHasSeparator);
+        var delimiters = ParseTableCells(lines[startIndex + 1], out var delimiterHasSeparator);
+        if ((!headerHasSeparator && !delimiterHasSeparator) ||
+            headers.Count == 0 ||
+            headers.Count != delimiters.Count)
+            return false;
+
+        var alignments = new TextAlignment[delimiters.Count];
+        for (var column = 0; column < delimiters.Count; column++)
+        {
+            if (!TryParseTableAlignment(delimiters[column], out alignments[column]))
+                return false;
+        }
+
+        var rows = new List<IReadOnlyList<string>>();
+        var lineIndex = startIndex + 2;
+        while (lineIndex < lines.Length && !string.IsNullOrWhiteSpace(lines[lineIndex]))
+        {
+            var cells = ParseTableCells(lines[lineIndex], out var hasSeparator);
+            if (!hasSeparator)
+                break;
+            rows.Add(cells);
+            lineIndex++;
+        }
+
+        table = new Table
+        {
+            CellSpacing = 0,
+            Margin = new Thickness(0, 4, 0, 10),
+        };
+        for (var column = 0; column < headers.Count; column++)
+            table.Columns.Add(new TableColumn());
+
+        var rowGroup = new TableRowGroup();
+        table.RowGroups.Add(rowGroup);
+        AddTableRow(
+            rowGroup,
+            headers,
+            headers.Count,
+            alignments,
+            brush,
+            borderBrush,
+            codeFontFamily,
+            isHeader: true);
+        foreach (var row in rows)
+        {
+            AddTableRow(
+                rowGroup,
+                row,
+                headers.Count,
+                alignments,
+                brush,
+                borderBrush,
+                codeFontFamily,
+                isHeader: false);
+        }
+
+        consumedLines = lineIndex - startIndex;
+        return true;
+    }
+
+    private static void AddTableRow(
+        TableRowGroup rowGroup,
+        IReadOnlyList<string> values,
+        int columnCount,
+        IReadOnlyList<TextAlignment> alignments,
+        Brush? brush,
+        Brush? borderBrush,
+        FontFamily? codeFontFamily,
+        bool isHeader)
+    {
+        var row = new TableRow();
+        for (var column = 0; column < columnCount; column++)
+        {
+            var paragraph = new Paragraph
+            {
+                Margin = new Thickness(0),
+                TextAlignment = alignments[column],
+            };
+            var value = column < values.Count ? values[column] : string.Empty;
+            if (isHeader)
+            {
+                var bold = new Bold();
+                AddInline(bold.Inlines, value, brush, codeFontFamily);
+                paragraph.Inlines.Add(bold);
+            }
+            else
+            {
+                AddInline(paragraph.Inlines, value, brush, codeFontFamily);
+            }
+
+            var cell = new TableCell(paragraph)
+            {
+                Padding = new Thickness(7, 5, 7, 5),
+            };
+            if (borderBrush is not null)
+            {
+                cell.BorderBrush = borderBrush;
+                cell.BorderThickness = new Thickness(
+                    0,
+                    0,
+                    column < columnCount - 1 ? 1 : 0,
+                    1);
+            }
+            row.Cells.Add(cell);
+        }
+        rowGroup.Rows.Add(row);
+    }
+
+    private static List<string> ParseTableCells(string line, out bool hasSeparator)
+    {
+        var cells = new List<string>();
+        var cell = new StringBuilder();
+        var trimmed = line.Trim();
+        var inCode = false;
+        hasSeparator = false;
+
+        for (var index = 0; index < trimmed.Length; index++)
+        {
+            var character = trimmed[index];
+            if (character == '\\' &&
+                index + 1 < trimmed.Length &&
+                trimmed[index + 1] == '|')
+            {
+                cell.Append('|');
+                index++;
+                continue;
+            }
+
+            if (character == '`')
+            {
+                inCode = !inCode;
+                cell.Append(character);
+                continue;
+            }
+
+            if (character == '|' && !inCode)
+            {
+                cells.Add(cell.ToString().Trim());
+                cell.Clear();
+                hasSeparator = true;
+                continue;
+            }
+
+            cell.Append(character);
+        }
+        cells.Add(cell.ToString().Trim());
+
+        if (trimmed.StartsWith('|') && cells.Count > 0 && cells[0].Length == 0)
+            cells.RemoveAt(0);
+        if (EndsWithUnescapedPipe(trimmed) && cells.Count > 0 && cells[^1].Length == 0)
+            cells.RemoveAt(cells.Count - 1);
+        return cells;
+    }
+
+    private static bool EndsWithUnescapedPipe(string text)
+    {
+        if (!text.EndsWith('|'))
+            return false;
+
+        var slashCount = 0;
+        for (var index = text.Length - 2; index >= 0 && text[index] == '\\'; index--)
+            slashCount++;
+        return slashCount % 2 == 0;
+    }
+
+    private static bool TryParseTableAlignment(string delimiter, out TextAlignment alignment)
+    {
+        var value = delimiter.Trim();
+        var alignLeft = value.StartsWith(':');
+        var alignRight = value.EndsWith(':');
+        var start = alignLeft ? 1 : 0;
+        var end = alignRight ? value.Length - 1 : value.Length;
+        if (end - start < 3)
+        {
+            alignment = TextAlignment.Left;
+            return false;
+        }
+        for (var index = start; index < end; index++)
+        {
+            if (value[index] != '-')
+            {
+                alignment = TextAlignment.Left;
+                return false;
+            }
+        }
+
+        alignment = alignLeft && alignRight
+            ? TextAlignment.Center
+            : alignRight
+                ? TextAlignment.Right
+                : TextAlignment.Left;
+        return true;
     }
 
     private static bool TryAddSpecialLine(
