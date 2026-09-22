@@ -3,8 +3,12 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="AskDroid Settings"
-    Width="460"
+    Width="540"
     SizeToContent="Height"
+    MinWidth="460"
+    MinHeight="480"
+    MaxWidth="620"
+    MaxHeight="760"
     WindowStartupLocation="CenterOwner"
     WindowStyle="None"
     AllowsTransparency="True"
@@ -15,116 +19,168 @@
     <Window.Resources>
         <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource DarkTextBox}" />
         <Style TargetType="{x:Type Button}" BasedOn="{StaticResource GhostButton}" />
+        <Style TargetType="{x:Type ComboBox}" BasedOn="{StaticResource ThemedComboBox}" />
         <Style TargetType="CheckBox" BasedOn="{StaticResource CheckStyle}" />
+        <Style x:Key="SectionHeading" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
     </Window.Resources>
 
-    <Border Style="{StaticResource PanelStyle}" Margin="12" Padding="20">
+    <Border Style="{StaticResource PanelStyle}" Margin="12">
         <Border.Effect>
             <DropShadowEffect BlurRadius="24" Direction="270" Opacity="0.35" ShadowDepth="6" Color="#000000" />
         </Border.Effect>
 
-        <StackPanel>
-            <TextBlock Text="Settings" Foreground="{StaticResource TextBrush}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,14" />
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-            <TextBlock
-                Text="Global hotkey — click the field, then press a combo that includes Ctrl / Alt / Shift / Win"
-                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
-            <TextBox x:Name="HotkeyBox" IsReadOnly="True" Margin="0,0,0,12" />
+            <Border x:Name="TitleBar" Padding="20,14,12,10" Background="Transparent"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid>
+                    <TextBlock Text="Settings" Foreground="{StaticResource TextBrush}"
+                               FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button x:Name="CloseButton" Width="32" Height="32" HorizontalAlignment="Right"
+                            Padding="0" Content="&#x2715;" ToolTip="Close settings"
+                            AutomationProperties.Name="Close settings" />
+                </Grid>
+            </Border>
 
-            <TextBlock Text="Engine" Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" />
-            <ComboBox x:Name="EngineBox" Margin="0,0,0,12">
-                <ComboBoxItem Content="Pi (recommended)" Tag="pi" />
-                <ComboBoxItem Content="Droid" Tag="droid" />
-            </ComboBox>
+            <ScrollViewer Grid.Row="1" Margin="20,0,12,0" Padding="0,4,8,8"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          PanningMode="VerticalOnly">
+                <StackPanel>
+                    <TextBlock Text="Hotkey" Style="{StaticResource SectionHeading}" />
+                    <TextBlock
+                        Text="Click the field, then press a combination containing Ctrl, Alt, Shift, or Win."
+                        Style="{StaticResource FieldLabel}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="HotkeyBox" IsReadOnly="True" />
+                        <Button x:Name="ResetHotkeyButton" Grid.Column="1" Margin="8,0,0,0"
+                                Content="Reset to default" VerticalAlignment="Stretch" />
+                    </Grid>
+                    <TextBlock x:Name="HotkeyError" Margin="0,6,0,0" Foreground="{DynamicResource ErrorBrush}"
+                               FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
+                               AutomationProperties.LiveSetting="Assertive" />
 
-            <TextBlock
-                Text="Pi path (blank = search PATH, npm and mise shims)"
-                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="PiPathBox" />
-                <Button x:Name="BrowsePiButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse…" />
-            </Grid>
+                    <Border Height="1" Background="{StaticResource FieldBorderBrush}" Margin="0,18,0,16" />
 
-            <TextBlock
-                Text="Droid path (blank = search PATH and local shims)"
-                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="DroidPathBox" />
-                <Button x:Name="BrowseDroidButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse…" />
-            </Grid>
+                    <TextBlock Text="Engine" Style="{StaticResource SectionHeading}" />
+                    <ComboBox x:Name="EngineBox" Margin="0,0,0,12"
+                              AutomationProperties.Name="Engine">
+                        <ComboBoxItem Content="Pi (recommended)" Tag="pi" />
+                        <ComboBoxItem Content="Droid" Tag="droid" />
+                    </ComboBox>
 
-            <TextBlock
-                Text="Working directory (blank = %APPDATA%\AskDroid\workspace)"
-                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="WorkingDirBox" />
-                <Button x:Name="BrowseWorkingDirButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse…" />
-            </Grid>
+                    <TextBlock Text="Model (blank = selected engine default)" Style="{StaticResource FieldLabel}" />
+                    <TextBox x:Name="ModelBox" Margin="0,0,0,12" />
 
-            <TextBlock
-                Text="Model (blank = selected engine default)"
-                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
-            <TextBox x:Name="ModelBox" Margin="0,0,0,12" />
+                    <TextBlock Text="Reasoning effort" Style="{StaticResource FieldLabel}" />
+                    <ComboBox x:Name="ReasoningBox" Margin="0,0,0,12">
+                        <ComboBoxItem Content="Engine default" Tag="" />
+                        <ComboBoxItem Content="Off" Tag="off" />
+                        <ComboBoxItem Content="Minimal" Tag="minimal" />
+                        <ComboBoxItem Content="Low" Tag="low" />
+                        <ComboBoxItem Content="Medium" Tag="medium" />
+                        <ComboBoxItem Content="High" Tag="high" />
+                        <ComboBoxItem Content="X-High" Tag="xhigh" />
+                        <ComboBoxItem Content="Max" Tag="max" />
+                    </ComboBox>
 
-            <TextBlock Text="Reasoning effort" Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" />
-            <ComboBox x:Name="ReasoningBox" Margin="0,0,0,12">
-                <ComboBoxItem Content="Engine default" Tag="" />
-                <ComboBoxItem Content="Off" Tag="off" />
-                <ComboBoxItem Content="Minimal" Tag="minimal" />
-                <ComboBoxItem Content="Low" Tag="low" />
-                <ComboBoxItem Content="Medium" Tag="medium" />
-                <ComboBoxItem Content="High" Tag="high" />
-                <ComboBoxItem Content="X-High" Tag="xhigh" />
-                <ComboBoxItem Content="Max" Tag="max" />
-            </ComboBox>
+                    <TextBlock x:Name="AutonomyLabel"
+                        Text="Autonomy (off = read-only; high can edit files and run commands)"
+                        Style="{StaticResource FieldLabel}" />
+                    <ComboBox x:Name="AutonomyBox">
+                        <ComboBoxItem Content="Droid default" Tag="" />
+                        <ComboBoxItem Content="Off (read-only)" Tag="off" />
+                        <ComboBoxItem Content="Low" Tag="low" />
+                        <ComboBoxItem Content="Medium" Tag="medium" />
+                        <ComboBoxItem Content="High" Tag="high" />
+                    </ComboBox>
 
-            <TextBlock x:Name="AutonomyLabel"
-                Text="Autonomy (off = read-only; high can edit files and run commands)"
-                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
-            <ComboBox x:Name="AutonomyBox" Margin="0,0,0,12">
-                <ComboBoxItem Content="Droid default" Tag="" />
-                <ComboBoxItem Content="Off (read-only)" Tag="off" />
-                <ComboBoxItem Content="Low" Tag="low" />
-                <ComboBoxItem Content="Medium" Tag="medium" />
-                <ComboBoxItem Content="High" Tag="high" />
-            </ComboBox>
+                    <Border Height="1" Background="{StaticResource FieldBorderBrush}" Margin="0,18,0,16" />
 
-            <TextBlock
-                Text="Archive folder (blank = %APPDATA%\AskDroid\answers)"
-                Foreground="{StaticResource DimBrush}" FontSize="12" Margin="0,0,0,6" TextWrapping="Wrap" />
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="ArchiveBox" />
-                <Button x:Name="BrowseArchiveButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse…" />
-            </Grid>
+                    <TextBlock Text="Paths" Style="{StaticResource SectionHeading}" />
+                    <StackPanel x:Name="PiPathPanel">
+                        <TextBlock Text="Pi binary (blank = search PATH, npm and mise shims)"
+                                   Style="{StaticResource FieldLabel}" />
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="PiPathBox" />
+                            <Button x:Name="BrowsePiButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse..." />
+                        </Grid>
+                    </StackPanel>
+                    <StackPanel x:Name="DroidPathPanel">
+                        <TextBlock Text="Droid binary (blank = search PATH and local shims)"
+                                   Style="{StaticResource FieldLabel}" />
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="DroidPathBox" />
+                            <Button x:Name="BrowseDroidButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse..." />
+                        </Grid>
+                    </StackPanel>
 
-            <CheckBox x:Name="ShieldBox" Content="Shield from screen captures" Margin="0,0,0,8" />
-            <CheckBox x:Name="TopmostBox" Content="Always on top" Margin="0,0,0,8" />
-            <CheckBox x:Name="LaunchAtLoginBox" Content="Launch at login (starts hidden until the hotkey)" Margin="0,0,0,16" />
+                    <TextBlock Text="Working directory (blank = %APPDATA%\AskDroid\workspace)"
+                               Style="{StaticResource FieldLabel}" />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="WorkingDirBox" />
+                        <Button x:Name="BrowseWorkingDirButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse..." />
+                    </Grid>
 
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition />
-                    <ColumnDefinition />
-                </Grid.ColumnDefinitions>
-                <Button x:Name="SaveButton" Content="Save" Margin="0,0,4,0" />
-                <Button x:Name="CloseButton" Grid.Column="1" Margin="4,0,0,0" Content="Close" />
-            </Grid>
-        </StackPanel>
+                    <TextBlock Text="Archive folder (blank = %APPDATA%\AskDroid\answers)"
+                               Style="{StaticResource FieldLabel}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="ArchiveBox" />
+                        <Button x:Name="BrowseArchiveButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse..." />
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource FieldBorderBrush}" Margin="0,18,0,16" />
+
+                    <TextBlock Text="Behaviour" Style="{StaticResource SectionHeading}" />
+                    <CheckBox x:Name="ShieldBox" Content="Shield from screen captures" Margin="0,0,0,10" />
+                    <CheckBox x:Name="TopmostBox" Content="Always on top" Margin="0,0,0,10" />
+                    <CheckBox x:Name="LaunchAtLoginBox" Content="Launch at login (starts hidden until the hotkey)" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <Border Grid.Row="2" BorderBrush="{StaticResource FieldBorderBrush}" BorderThickness="0,1,0,0"
+                    Padding="20,12,20,16">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="CancelButton" MinWidth="88" Content="Cancel" IsCancel="True" />
+                    <Button x:Name="SaveButton" MinWidth="88" Margin="8,0,0,0" Content="Save"
+                            IsDefault="True" Style="{StaticResource PrimaryButton}" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Border>
 </Window>
