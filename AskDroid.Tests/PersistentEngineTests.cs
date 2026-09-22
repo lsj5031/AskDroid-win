@@ -4,6 +4,10 @@ using Xunit;
 
 namespace AskDroid.Tests;
 
+[CollectionDefinition("Process environment", DisableParallelization = true)]
+public sealed class ProcessEnvironmentCollection;
+
+[Collection("Process environment")]
 public class PersistentEngineTests : TempDirFixture
 {
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);

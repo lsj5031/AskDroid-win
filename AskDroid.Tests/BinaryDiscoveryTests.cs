@@ -5,6 +5,7 @@ using Xunit;
 
 namespace AskDroid.Tests;
 
+[Collection("Process environment")]
 public class BinaryDiscoveryTests : TempDirFixture
 {
     [Fact]
