@@ -1,21 +1,21 @@
 using System;
 using System.IO;
-using System.Threading;
 using System.Windows;
 using AskDroid.Services;
 using AskDroid.Views;
+using Microsoft.Win32;
 
 namespace AskDroid;
 
 public partial class App : Application
 {
-    private const string MutexName = @"Local\AskDroid-SingleInstance";
-
-    private Mutex? _mutex;
+    private SingleInstanceCoordinator? _singleInstance;
     private TrayIcon? _tray;
     private HotkeyManager? _hotkey;
     private HudWindow? _hud;
     private IntPtr _trayIconHandle; // owned HICON passed to the tray
+    private bool _shuttingDown;
+    private bool _listeningForThemeChanges;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -40,23 +40,28 @@ public partial class App : Application
             }
         };
 
-        bool created;
         try
         {
-            _mutex = new Mutex(initiallyOwned: true, MutexName, out created);
+            _singleInstance = SingleInstanceCoordinator.Create();
         }
-        catch
+        catch (Exception ex)
         {
-            created = true; // prefer running if the named mutex can't be created
-        }
-
-        if (!created)
-        {
-            MessageBox.Show("AskDroid is already running.", "AskDroid",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(
+                $"AskDroid could not initialize its single-instance channel.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
+                "AskDroid", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
             return;
         }
+
+        if (!_singleInstance.IsFirstInstance)
+        {
+            _singleInstance.SignalExistingInstance();
+            Shutdown();
+            return;
+        }
+
+        AppTheme.ApplySystemTheme(Resources);
+        SubscribeToThemeChanges();
 
         var settings = AppSettingsService.Load();
 
@@ -74,7 +79,7 @@ public partial class App : Application
         {
             MessageBox.Show(
                 $"Could not register the global hotkey \"{settings.Hotkey}\". " +
-                "Another app may own it — pick a different combo in Settings.",
+                "Another app may own it - pick a different combo in Settings.",
                 "AskDroid", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
@@ -89,21 +94,46 @@ public partial class App : Application
             string.Equals(arg, "-hidden", StringComparison.OrdinalIgnoreCase));
         if (!startHidden)
             _hud.Show();
+
+        _singleInstance.StartListening(() => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_shuttingDown)
+                ToggleHud();
+        })));
     }
 
-    private void ToggleHud()
+    private void ToggleHud() => _hud?.ToggleFromHotkey();
+
+    private void SubscribeToThemeChanges()
     {
-        if (_hud is null)
+        try
+        {
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            _listeningForThemeChanges = true;
+        }
+        catch
+        {
+            // SystemEvents can be unavailable in non-interactive sessions.
+        }
+    }
+
+    private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != UserPreferenceCategory.General ||
+            _shuttingDown || Dispatcher.HasShutdownStarted)
             return;
 
-        if (_hud.IsVisible)
+        try
         {
-            _hud.Hide();
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_shuttingDown)
+                    AppTheme.ApplySystemTheme(Resources);
+            }));
         }
-        else
+        catch
         {
-            _hud.Show();
-            _hud.Activate();
+            // The dispatcher may be shutting down while Windows raises the event.
         }
     }
 
@@ -135,12 +165,26 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        // Dispose the HUD (and thus any in-flight engine) before the tray/mutex
+        _shuttingDown = true;
+        if (_listeningForThemeChanges)
+        {
+            try
+            {
+                SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            }
+            catch
+            {
+                // Shutdown should continue even if SystemEvents is unavailable.
+            }
+        }
+
+        _singleInstance?.Dispose();
+
+        // Dispose the HUD (and thus any in-flight engine) before the tray
         // so a quit mid-run kills droid's child process tree instead of orphaning it.
         _hud?.Shutdown();
         _hotkey?.Dispose();
         _tray?.Dispose();
-        _mutex?.Dispose();
         base.OnExit(e);
     }
 }
