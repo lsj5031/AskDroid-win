@@ -6,13 +6,15 @@ internal sealed class PiEngine : JsonLineEngineClient
 {
     public override EngineKind Kind => EngineKind.Pi;
     public override bool SteersOnWire => true;
-    protected override bool StartsReady => true;
+    protected override bool StartsReady => StartupSession is null;
 
     protected override string OverridePath(AppSettings settings) => settings.PiPath;
 
     protected override IReadOnlyList<string> Arguments(AppSettings settings)
     {
-        var arguments = new List<string> { "--mode", "rpc", "--no-session" };
+        var arguments = new List<string> { "--mode", "rpc" };
+        if (StartupSession is { } session)
+            arguments.AddRange(["--session", session.ResumeReference]);
         if (!string.IsNullOrWhiteSpace(settings.Model))
             arguments.AddRange(["--model", settings.Model.Trim()]);
         if (PiProtocol.ReasoningValue(settings.Reasoning) is { } reasoning)
@@ -20,7 +22,9 @@ internal sealed class PiEngine : JsonLineEngineClient
         return arguments;
     }
 
-    protected override Task InitializeAsync() => Task.CompletedTask;
+    protected override Task InitializeAsync() => StartupSession is null
+        ? Task.CompletedTask
+        : WriteJsonAsync(new { id = RegisterRequest(EngineRequestKind.Initialize), type = "get_state" });
 
     protected override Task SendPromptAsync(EngineRequest request, Guid turnId)
     {
@@ -38,7 +42,9 @@ internal sealed class PiEngine : JsonLineEngineClient
     public override Task SetNameAsync(string name) =>
         WriteJsonAsync(new { type = "set_session_name", name });
 
-    public override Task ResetAsync() => WriteJsonAsync(new { type = "new_session" });
+    public override Task ResetAsync() => StartupSession is null
+        ? WriteJsonAsync(new { type = "new_session" })
+        : RestartAsync();
 
     protected override Task AbortWireAsync() => WriteJsonAsync(new { type = "abort" });
 
@@ -56,6 +62,15 @@ internal sealed class PiEngine : JsonLineEngineClient
         if (type == "response")
         {
             var command = PiProtocol.String(root, "command");
+            if (command == "get_state" && PiProtocol.String(root, "id") is { } stateId &&
+                TryTakeRequest(stateId, out var stateKind) && stateKind == EngineRequestKind.Initialize)
+            {
+                if (PiProtocol.Bool(root, "success"))
+                    MarkReady();
+                else
+                    FailReady(PiProtocol.Error(root, "Pi could not load that session."));
+                return;
+            }
             if (command == "prompt" && PiProtocol.String(root, "id") is { } id &&
                 TryTakeRequest(id, out var kind))
             {

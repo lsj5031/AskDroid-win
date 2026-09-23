@@ -76,6 +76,7 @@ internal interface IEngineClient : IAsyncDisposable
     event Action<EngineSignal>? Signal;
 
     Task BeginAsync(AppSettings settings);
+    Task ResumeAsync(SessionSummary session, AppSettings settings);
     Task<EngineResult> SendAsync(EngineRequest request, Guid turnId);
     Task InterruptAsync();
     Task QueueAsync(EngineRequest request);
@@ -125,6 +126,7 @@ internal abstract class JsonLineEngineClient : IEngineClient
     private int _nextRequestId;
     private string? _model;
     private bool _closing;
+    private SessionSummary? _startupSession;
 
     public abstract EngineKind Kind { get; }
     public virtual bool SteersOnWire => false;
@@ -141,7 +143,36 @@ internal abstract class JsonLineEngineClient : IEngineClient
 
     public event Action<EngineSignal>? Signal;
 
-    public async Task BeginAsync(AppSettings settings)
+    public Task BeginAsync(AppSettings settings) => BeginCoreAsync(settings, null);
+
+    public async Task ResumeAsync(SessionSummary session, AppSettings settings)
+    {
+        if (session.Engine != Kind)
+            throw new InvalidOperationException($"That session belongs to {session.Engine.DisplayName()}, not {Kind.DisplayName()}.");
+        if (!session.IsAvailable)
+            throw new InvalidOperationException("That session's working directory or session file is no longer available.");
+
+        await BeginCoreAsync(settings, session).ConfigureAwait(false);
+        try
+        {
+            await _ready.Task.WaitAsync(TimeSpan.FromSeconds(25)).ConfigureAwait(false);
+        }
+        catch
+        {
+            await _lifecycleLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await CloseProcessAsync(notify: false).ConfigureAwait(false);
+            }
+            finally
+            {
+                _lifecycleLock.Release();
+            }
+            throw;
+        }
+    }
+
+    private async Task BeginCoreAsync(AppSettings settings, SessionSummary? startupSession)
     {
         await _lifecycleLock.WaitAsync().ConfigureAwait(false);
         try
@@ -153,8 +184,13 @@ internal abstract class JsonLineEngineClient : IEngineClient
                 throw new InvalidOperationException(
                     $"{Kind.DisplayName()} was not found. Install the CLI or set its path in Settings.");
 
-            Directory.CreateDirectory(settings.ResolvedWorkingDirectory);
+            var workingDirectory = startupSession?.WorkingDirectory ?? settings.ResolvedWorkingDirectory;
+            if (startupSession is null)
+                Directory.CreateDirectory(workingDirectory);
+            else if (!Directory.Exists(workingDirectory))
+                throw new DirectoryNotFoundException($"The session workspace no longer exists: {workingDirectory}");
             _settings = settings;
+            _startupSession = startupSession;
             _model = string.IsNullOrWhiteSpace(settings.Model) ? null : settings.Model.Trim();
             _nextRequestId = 0;
             _pendingRequests.Clear();
@@ -166,7 +202,7 @@ internal abstract class JsonLineEngineClient : IEngineClient
             var info = WindowsProcessStartInfo.Create(
                 executable,
                 Arguments(settings),
-                settings.ResolvedWorkingDirectory);
+                workingDirectory);
             var process = new Process { StartInfo = info, EnableRaisingEvents = true };
             if (!process.Start())
                 throw new InvalidOperationException($"Could not launch {Kind.DisplayName()}.");
@@ -272,6 +308,8 @@ internal abstract class JsonLineEngineClient : IEngineClient
 
     protected AppSettings CurrentSettings =>
         _settings ?? throw new InvalidOperationException("The engine session has not started.");
+
+    protected SessionSummary? StartupSession => _startupSession;
 
     protected string? CurrentModel
     {

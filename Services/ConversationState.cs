@@ -48,11 +48,19 @@ internal sealed class ConversationState
     public string? ArchiveBase { get; set; }
     public string? Model { get; set; }
     public bool NeedsSessionBreak { get; set; }
+    public SessionSummary? ResumedSession { get; private set; }
+
+    public void Resume(SessionSummary session)
+    {
+        Clear();
+        ResumedSession = session;
+        Title = session.Title;
+    }
 
     public ConversationTurn BeginTurn(string prompt, IReadOnlyList<AttachedImage> images)
     {
         StartedAt ??= DateTimeOffset.Now;
-        if (NeedsSessionBreak && _turns.Count > 0)
+        if (NeedsSessionBreak && (_turns.Count > 0 || ResumedSession is not null))
         {
             _turns.Add(new ConversationTurn
             {
@@ -62,6 +70,7 @@ internal sealed class ConversationState
                 Status = ConversationTurnStatus.SessionBreak,
             });
             NeedsSessionBreak = false;
+            ResumedSession = null;
         }
 
         var turn = new ConversationTurn
@@ -140,6 +149,7 @@ internal sealed class ConversationState
         ArchiveBase = null;
         Model = null;
         NeedsSessionBreak = false;
+        ResumedSession = null;
     }
 
     public static string DerivedTitle(string question)

@@ -22,7 +22,7 @@
         x:Name="RootBorder"
         Margin="12"
         Padding="20"
-        Background="{StaticResource PanelBrush}"
+        Background="{DynamicResource PanelBrush}"
         BorderThickness="0"
         CornerRadius="20">
         <Border.Effect>
@@ -48,14 +48,14 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="SessionTitleTextBlock"
                            Text="New conversation"
-                           Foreground="{StaticResource TextBrush}"
+                           Foreground="{DynamicResource TextBrush}"
                            FontSize="14"
                            FontWeight="SemiBold"
                            TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="EngineTextBlock"
                            Grid.Column="1"
                            Margin="0,0,3,0"
-                           Foreground="{StaticResource DimBrush}"
+                           Foreground="{DynamicResource DimBrush}"
                            FontSize="11"
                            VerticalAlignment="Center" />
             </Grid>
@@ -76,8 +76,8 @@
                 <Border
                     x:Name="PreviewBorder"
                     Grid.ColumnSpan="4"
-                    Background="{StaticResource FieldBrush}"
-                    BorderBrush="{StaticResource FieldBorderBrush}"
+                    Background="{DynamicResource FieldBrush}"
+                    BorderBrush="{DynamicResource FieldBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="10"
                     Padding="6"
@@ -90,7 +90,7 @@
                             <TextBlock
                                 x:Name="PreviewInfoTextBlock"
                                 Margin="4,6,4,0"
-                                Foreground="{StaticResource DimBrush}"
+                                Foreground="{DynamicResource DimBrush}"
                                 FontSize="11"
                                 TextTrimming="CharacterEllipsis" />
                         </StackPanel>
@@ -106,12 +106,12 @@
                             AutomationProperties.Name="Remove image">
                             <Grid Width="14" Height="14">
                                 <Line X1="2" Y1="2" X2="12" Y2="12"
-                                      Stroke="{StaticResource TextBrush}"
+                                      Stroke="{DynamicResource TextBrush}"
                                       StrokeThickness="2"
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round" />
                                 <Line X1="12" Y1="2" X2="2" Y2="12"
-                                      Stroke="{StaticResource TextBrush}"
+                                      Stroke="{DynamicResource TextBrush}"
                                       StrokeThickness="2"
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round" />
@@ -132,7 +132,7 @@
                     <TextBlock
                         x:Name="ComposerWatermark"
                         Margin="11,9"
-                        Foreground="{StaticResource DimBrush}"
+                        Foreground="{DynamicResource DimBrush}"
                         FontFamily="{StaticResource UiFontFamily}"
                         FontSize="14"
                         IsHitTestVisible="False"
@@ -173,8 +173,8 @@
             <Border
                 Grid.Row="1"
                 MaxHeight="420"
-                Background="{StaticResource FieldBrush}"
-                BorderBrush="{StaticResource FieldBorderBrush}"
+                Background="{DynamicResource FieldBrush}"
+                BorderBrush="{DynamicResource FieldBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="10">
                 <ScrollViewer x:Name="TranscriptScrollViewer"
@@ -189,7 +189,7 @@
                             CornerRadius="6"
                             Visibility="Collapsed">
                         <TextBlock x:Name="CurrentQuestionTextBlock"
-                                   Foreground="{StaticResource TextBrush}"
+                                   Foreground="{DynamicResource TextBrush}"
                                    FontSize="12"
                                    FontWeight="SemiBold"
                                    TextWrapping="Wrap" />
@@ -200,7 +200,7 @@
                         IsReadOnly="True"
                         BorderThickness="0"
                         Background="Transparent"
-                        Foreground="{StaticResource TextBrush}"
+                        Foreground="{DynamicResource TextBrush}"
                         FontFamily="{StaticResource UiFontFamily}"
                         FontSize="14"
                         Padding="14,12"
@@ -225,23 +225,23 @@
                         Header="Activity"
                         IsExpanded="True"
                         Visibility="Collapsed"
-                        Foreground="{StaticResource DimBrush}"
+                        Foreground="{DynamicResource DimBrush}"
                         FontSize="12">
                         <StackPanel Margin="4,4,4,0">
                             <TextBlock
                                 x:Name="ActivityTextBlock"
-                                Foreground="{StaticResource DimBrush}"
+                                Foreground="{DynamicResource DimBrush}"
                                 TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="ThinkingTextBlock"
                                 Margin="0,6,0,0"
-                                Foreground="{StaticResource DimBrush}"
+                                Foreground="{DynamicResource DimBrush}"
                                 TextWrapping="Wrap"
                                 FontStyle="Italic" />
                             <TextBlock
                                 x:Name="ToolOutputTextBlock"
                                 Margin="0,6,0,0"
-                                Foreground="{StaticResource DimBrush}"
+                                Foreground="{DynamicResource DimBrush}"
                                 FontFamily="{StaticResource CodeFontFamily}"
                                 TextWrapping="Wrap" />
                         </StackPanel>
@@ -254,13 +254,13 @@
                     Grid.Row="3"
                     Margin="0,0,0,8"
                     Padding="10,7"
-                    Background="{StaticResource FieldBrush}"
-                    BorderBrush="{StaticResource FieldBorderBrush}"
+                    Background="{DynamicResource FieldBrush}"
+                    BorderBrush="{DynamicResource FieldBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="7"
                     Visibility="Collapsed">
                 <StackPanel>
-                    <TextBlock Text="Pending" Foreground="{StaticResource DimBrush}" FontSize="10" FontWeight="SemiBold" />
+                    <TextBlock Text="Pending" Foreground="{DynamicResource DimBrush}" FontSize="10" FontWeight="SemiBold" />
                     <StackPanel x:Name="PendingMessagesPanel" Margin="0,3,0,0" />
                 </StackPanel>
             </Border>
@@ -269,6 +269,7 @@
             <Grid Grid.Row="4">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -293,7 +294,7 @@
                         <TextBlock
                             x:Name="StatusTextBlock"
                             VerticalAlignment="Center"
-                            Foreground="{StaticResource StatusBrush}"
+                            Foreground="{DynamicResource StatusBrush}"
                             FontFamily="{StaticResource UiFontFamily}"
                             FontSize="12"
                             TextTrimming="CharacterEllipsis"
@@ -305,7 +306,7 @@
                            Grid.Column="1"
                            Margin="8,0,0,0"
                            VerticalAlignment="Center"
-                           Foreground="{StaticResource DimBrush}"
+                           Foreground="{DynamicResource DimBrush}"
                            FontSize="11" />
                 <Button
                     x:Name="CopyButton"
@@ -332,8 +333,19 @@
                     Content="Try again"
                     Visibility="Collapsed" />
                 <Button
-                    x:Name="NewButton"
+                    x:Name="HistoryButton"
                     Grid.Column="5"
+                    Width="44"
+                    MinHeight="34"
+                    Margin="8,0,0,0"
+                    Padding="0"
+                    ToolTip="Browse past sessions"
+                    AutomationProperties.Name="Browse past sessions">
+                    <TextBlock Text="&#xE823;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" />
+                </Button>
+                <Button
+                    x:Name="NewButton"
+                    Grid.Column="6"
                     MinWidth="58"
                     MinHeight="34"
                     Margin="8,0,0,0"
@@ -341,7 +353,7 @@
                     ToolTip="Start a new conversation" />
                 <Button
                     x:Name="CancelButton"
-                    Grid.Column="6"
+                    Grid.Column="7"
                     MinWidth="76"
                     MinHeight="34"
                     Margin="8,0,0,0"
@@ -351,7 +363,7 @@
                     AutomationProperties.Name="Cancel the running turn" />
                 <Button
                     x:Name="GearButton"
-                    Grid.Column="7"
+                    Grid.Column="8"
                     Margin="8,0,0,0"
                     MinWidth="44"
                     MinHeight="34"

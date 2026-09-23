@@ -35,6 +35,7 @@ public partial class HudWindow : Window
     private readonly HashSet<Guid> _expandedTurns = new();
     private ConversationTurn? _currentTurn;
     private bool _running;
+    private bool _sessionLoading;
     private string _currentPrompt = string.Empty;
     private AttachedImage? _attachedImage;
     private readonly LatestOperationGate _attachmentGate = new();
@@ -89,6 +90,7 @@ public partial class HudWindow : Window
         SteerButton.Click += (_, _) => DeliverWhileRunning(PendingDelivery.Steering);
         RetryButton.Click += (_, _) => RetryFailedTurn();
         NewButton.Click += async (_, _) => await StartNewConversationAsync();
+        HistoryButton.Click += async (_, _) => await OpenSessionHistoryAsync();
         CancelButton.Click += (_, _) => CancelRun();
         CopyButton.Click += OnCopyClick;
         OpenFileButton.Click += OnOpenFileClick;
@@ -110,9 +112,10 @@ public partial class HudWindow : Window
                 SettleAnswerDocument(_currentTurn.Answer);
         };
 
+        AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "DimBrush");
         AnswerTextBlock.Document = MarkdownRenderer.Render(
             "The answer streams here while the selected engine works.",
-            (Brush)FindResource("DimBrush"));
+            null);
         UpdateEngineLabel();
         SetStatus("Ready · Ctrl+Enter to ask", dim: true);
         TouchPresence();
@@ -315,7 +318,7 @@ public partial class HudWindow : Window
         _attachedImage = null;
         PreviewImage.Source = null;
         PreviewBorder.Visibility = Visibility.Collapsed;
-        AskButton.IsEnabled = true;
+        AskButton.IsEnabled = !_sessionLoading;
     }
 
     private void FinishAttachment(int version)
@@ -324,7 +327,7 @@ public partial class HudWindow : Window
             return;
 
         _attachmentLoading = false;
-        AskButton.IsEnabled = true;
+        AskButton.IsEnabled = !_sessionLoading;
     }
 
     private static string? TryGetFirstImagePath(DragEventArgs e)
@@ -408,6 +411,9 @@ public partial class HudWindow : Window
 
     private void OnAskButtonClick(object? sender, RoutedEventArgs e)
     {
+        if (_sessionLoading)
+            return;
+
         if (_attachmentLoading)
         {
             SetStatus("Still attaching image…", dim: true);
@@ -484,6 +490,7 @@ public partial class HudWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         NewButton.IsEnabled = false;
+        HistoryButton.IsEnabled = false;
 
         if (_pill is { IsVisible: true })
             _pill.SetRunning($"{_activityLabel} · 0.0s");
@@ -642,6 +649,7 @@ public partial class HudWindow : Window
         AskButton.ToolTip = "Ctrl+Enter";
         SteerButton.Visibility = Visibility.Collapsed;
         NewButton.IsEnabled = true;
+        HistoryButton.IsEnabled = true;
         GearButton.IsEnabled = true;
         CancelButton.IsEnabled = true;
         CancelButton.Visibility = Visibility.Collapsed;
@@ -814,12 +822,59 @@ public partial class HudWindow : Window
 
     private void OpenSettings()
     {
+        if (_sessionLoading)
+            return;
+
         var settings = new SettingsWindow { Owner = this };
         settings.ShowDialog();
 
         ReloadSettings();
         ReconcileScreenShield();
         SettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task OpenSessionHistoryAsync()
+    {
+        if (_running || _sessionLoading)
+            return;
+
+        var browser = new SessionHistoryWindow(_settings) { Owner = this };
+        if (browser.ShowDialog() != true || browser.SelectedSession is not { } session)
+            return;
+
+        SetSessionLoading(true);
+        SetStatus($"Loading {session.Engine.DisplayName()} session…", dim: true);
+        try
+        {
+            EnsureEngine();
+            await _engine!.ResumeAsync(session, _settings);
+            ClearConversationUi();
+            _conversation.Resume(session);
+            RenderTranscript();
+            SetStatus($"Continuing {session.Engine.DisplayName()} session", dim: true);
+        }
+        catch (Exception ex)
+        {
+            _conversation.NeedsSessionBreak =
+                _conversation.Turns.Count > 0 || _conversation.ResumedSession is not null;
+            SetStatus(ex.Message, dim: false, isError: true);
+        }
+        finally
+        {
+            SetSessionLoading(false);
+            Composer.Focus();
+        }
+    }
+
+    private void SetSessionLoading(bool loading)
+    {
+        _sessionLoading = loading;
+        AskButton.IsEnabled = !loading && !_attachmentLoading;
+        var idleActionsEnabled = !loading && !_running;
+        RetryButton.IsEnabled = idleActionsEnabled;
+        HistoryButton.IsEnabled = idleActionsEnabled;
+        NewButton.IsEnabled = idleActionsEnabled;
+        GearButton.IsEnabled = idleActionsEnabled;
     }
 
     internal void ReloadSettings()
@@ -1114,14 +1169,15 @@ public partial class HudWindow : Window
         {
             if (turn.Status == ConversationTurnStatus.SessionBreak)
             {
-                PreviousTurnsPanel.Children.Add(new TextBlock
+                var sessionBreak = new TextBlock
                 {
                     Text = turn.Question,
                     Margin = new Thickness(12, 8, 12, 2),
-                    Foreground = (Brush)FindResource("DimBrush"),
                     FontSize = 11,
                     HorizontalAlignment = HorizontalAlignment.Center,
-                });
+                };
+                sessionBreak.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
+                PreviousTurnsPanel.Children.Add(sessionBreak);
                 continue;
             }
 
@@ -1157,10 +1213,10 @@ public partial class HudWindow : Window
                 {
                     Text = duration,
                     Margin = new Thickness(10, 0, 0, 0),
-                    Foreground = (Brush)FindResource("DimBrush"),
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
+                durationText.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
                 Grid.SetColumn(durationText, 2);
                 headerContent.Children.Add(durationText);
             }
@@ -1168,24 +1224,25 @@ public partial class HudWindow : Window
             if (turn.Status is ConversationTurnStatus.Failed or ConversationTurnStatus.Interrupted)
             {
                 var status = turn.Status == ConversationTurnStatus.Failed ? "Failed" : "Interrupted";
+                var badgeText = new TextBlock
+                {
+                    Text = status,
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                };
+                badgeText.SetResourceReference(
+                    TextBlock.ForegroundProperty,
+                    turn.Status == ConversationTurnStatus.Failed ? "ErrorBrush" : "DimBrush");
                 var badge = new Border
                 {
-                    Background = turn.Status == ConversationTurnStatus.Failed
-                        ? (Brush)FindResource("ErrorBackgroundBrush")
-                        : (Brush)FindResource("HoverBrush"),
                     CornerRadius = new CornerRadius(4),
                     Margin = new Thickness(10, 0, 0, 0),
                     Padding = new Thickness(6, 2, 6, 2),
-                    Child = new TextBlock
-                    {
-                        Text = status,
-                        Foreground = turn.Status == ConversationTurnStatus.Failed
-                            ? (Brush)FindResource("ErrorBrush")
-                            : (Brush)FindResource("DimBrush"),
-                        FontSize = 10,
-                        FontWeight = FontWeights.SemiBold,
-                    },
+                    Child = badgeText,
                 };
+                badge.SetResourceReference(
+                    Border.BackgroundProperty,
+                    turn.Status == ConversationTurnStatus.Failed ? "ErrorBackgroundBrush" : "HoverBrush");
                 Grid.SetColumn(badge, 3);
                 headerContent.Children.Add(badge);
             }
@@ -1212,7 +1269,7 @@ public partial class HudWindow : Window
                 {
                     var answer = new RichTextBox
                     {
-                        Document = MarkdownRenderer.Render(turn.Answer, (Brush)FindResource("TextBrush")),
+                        Document = MarkdownRenderer.Render(turn.Answer, null),
                         IsReadOnly = true,
                         IsDocumentEnabled = false,
                         BorderThickness = new Thickness(0),
@@ -1221,26 +1278,29 @@ public partial class HudWindow : Window
                         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
                         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                     };
+                    answer.SetResourceReference(Control.ForegroundProperty, "TextBrush");
                     answer.PreviewMouseWheel += ForwardTranscriptMouseWheel;
                     details.Children.Add(answer);
                 }
 
                 if (!string.IsNullOrWhiteSpace(turn.Error))
                 {
-                    details.Children.Add(new Border
+                    var errorText = new TextBlock
+                    {
+                        Text = turn.Error,
+                        TextWrapping = TextWrapping.Wrap,
+                    };
+                    errorText.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
+                    var errorBorder = new Border
                     {
                         Margin = new Thickness(14, 4, 14, 8),
                         Padding = new Thickness(9, 7, 9, 7),
-                        Background = (Brush)FindResource("ErrorBackgroundBrush"),
                         CornerRadius = new CornerRadius(6),
                         ToolTip = turn.Error,
-                        Child = new TextBlock
-                        {
-                            Text = turn.Error,
-                            Foreground = (Brush)FindResource("ErrorBrush"),
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                    });
+                        Child = errorText,
+                    };
+                    errorBorder.SetResourceReference(Border.BackgroundProperty, "ErrorBackgroundBrush");
+                    details.Children.Add(errorBorder);
                 }
                 PreviousTurnsPanel.Children.Add(details);
             }
@@ -1250,9 +1310,11 @@ public partial class HudWindow : Window
         if (_currentTurn is null)
         {
             CurrentQuestionBorder.Visibility = Visibility.Collapsed;
-            AnswerTextBlock.Document = MarkdownRenderer.Render(
-                "The answer streams here while the selected engine works.",
-                (Brush)FindResource("DimBrush"));
+            var emptyText = _conversation.ResumedSession is { } session
+                ? $"**{session.Engine.DisplayName()} context loaded**\n\nEarlier engine messages remain in context. This view starts with the next AskDroid turn."
+                : "The answer streams here while the selected engine works.";
+            AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "DimBrush");
+            AnswerTextBlock.Document = MarkdownRenderer.Render(emptyText, null);
         }
     }
 
@@ -1275,7 +1337,6 @@ public partial class HudWindow : Window
             var delivery = new TextBlock
             {
                 Text = item.Delivery == PendingDelivery.Steering ? "Steering" : "Queued",
-                Foreground = (Brush)FindResource("DimBrush"),
                 FontSize = 10,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 8, 0),
@@ -1284,12 +1345,13 @@ public partial class HudWindow : Window
             var text = new TextBlock
             {
                 Text = item.Text,
-                Foreground = (Brush)FindResource("TextBrush"),
                 FontSize = 11,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = item.Text,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            delivery.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
+            text.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
             Grid.SetColumn(text, 1);
             if (item.Delivery == PendingDelivery.Queued)
             {
@@ -1319,7 +1381,7 @@ public partial class HudWindow : Window
 
     private void RetryFailedTurn()
     {
-        if (_running)
+        if (_running || _sessionLoading)
             return;
         var failed = _conversation.Turns.LastOrDefault(turn =>
             turn.Status == ConversationTurnStatus.Failed);
@@ -1329,7 +1391,7 @@ public partial class HudWindow : Window
 
     private async Task StartNewConversationAsync()
     {
-        if (_running)
+        if (_running || _sessionLoading)
             return;
         string? resetError = null;
         if (_engine is not null)
@@ -1424,14 +1486,13 @@ public partial class HudWindow : Window
     private void SetStatus(string text, bool dim, bool isError = false)
     {
         StatusTextBlock.Text = text;
-        StatusTextBlock.Foreground = isError
-            ? (Brush)FindResource("ErrorBrush")
-            : dim
-                ? (Brush)FindResource("DimBrush")
-                : (Brush)FindResource("TextBrush");
-        StatusBorder.Background = isError
-            ? (Brush)FindResource("ErrorBackgroundBrush")
-            : Brushes.Transparent;
+        StatusTextBlock.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            isError ? "ErrorBrush" : dim ? "DimBrush" : "TextBrush");
+        if (isError)
+            StatusBorder.SetResourceReference(Border.BackgroundProperty, "ErrorBackgroundBrush");
+        else
+            StatusBorder.Background = Brushes.Transparent;
         StatusBorder.ToolTip = isError ? text : null;
         StatusTextBlock.ToolTip = isError ? text : null;
     }
@@ -1445,10 +1506,12 @@ public partial class HudWindow : Window
             _currentTurn.Answer += text;
 
         _streamingParagraph ??= BeginStreamingDocument();
+        var brushKey = dim ? "DimBrush" : "TextBrush";
         AppendStreamingRun(
             _streamingParagraph,
             text,
-            dim ? (Brush)FindResource("DimBrush") : (Brush)FindResource("TextBrush"));
+            (Brush)FindResource(brushKey),
+            brushKey);
 
         if (wasAtBottom)
         {
@@ -1457,7 +1520,11 @@ public partial class HudWindow : Window
         }
     }
 
-    internal static void AppendStreamingRun(Paragraph paragraph, string text, Brush brush)
+    internal static void AppendStreamingRun(
+        Paragraph paragraph,
+        string text,
+        Brush brush,
+        object? brushResourceKey = null)
     {
         if (paragraph.Inlines.LastInline is Run lastRun && Equals(lastRun.Foreground, brush))
         {
@@ -1465,16 +1532,21 @@ public partial class HudWindow : Window
             return;
         }
 
-        paragraph.Inlines.Add(new Run(text) { Foreground = brush });
+        var run = new Run(text);
+        if (brushResourceKey is null)
+            run.Foreground = brush;
+        else
+            run.SetResourceReference(TextElement.ForegroundProperty, brushResourceKey);
+        paragraph.Inlines.Add(run);
     }
 
     private Paragraph BeginStreamingDocument()
     {
         _markdownSettlementPending = false;
+        AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "TextBrush");
         var paragraph = new Paragraph
         {
             Margin = new Thickness(0, 0, 0, 10),
-            Foreground = (Brush)FindResource("TextBrush"),
         };
         AnswerTextBlock.Document = new FlowDocument(paragraph)
         {
@@ -1498,7 +1570,8 @@ public partial class HudWindow : Window
             TranscriptScrollViewer.VerticalOffset <= 3;
         _markdownSettlementPending = false;
         _streamingParagraph = null;
-        AnswerTextBlock.Document = MarkdownRenderer.Render(markdown, (Brush)FindResource("TextBrush"));
+        AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+        AnswerTextBlock.Document = MarkdownRenderer.Render(markdown, null);
         if (wasAtBottom)
         {
             TranscriptScrollViewer.UpdateLayout();

@@ -16,6 +16,8 @@ internal sealed class PersistentDroidEngine : JsonLineEngineClient
             "--input-format", "stream-jsonrpc",
             "--output-format", "stream-jsonrpc",
         };
+        if (StartupSession is not null)
+            return arguments;
         if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
             arguments.AddRange(["--auto", autonomy]);
         if (!string.IsNullOrWhiteSpace(settings.Model))
@@ -27,6 +29,18 @@ internal sealed class PersistentDroidEngine : JsonLineEngineClient
 
     protected override Task InitializeAsync()
     {
+        if (StartupSession is { } session)
+        {
+            return SendRequestAsync(
+                RegisterRequest(EngineRequestKind.Initialize),
+                "droid.load_session",
+                new Dictionary<string, object?>
+                {
+                    ["sessionId"] = session.ResumeReference,
+                    ["autoRejectPermissionRequests"] = true,
+                });
+        }
+
         var settings = CurrentSettings;
         var parameters = new Dictionary<string, object?>
         {

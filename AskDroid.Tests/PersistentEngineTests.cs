@@ -178,4 +178,162 @@ public class PersistentEngineTests : TempDirFixture
         Assert.Equal("launch2:after", second.Text);
         Assert.Equal("2", (await File.ReadAllTextAsync(launches)).Trim());
     }
+
+    [Fact]
+    public async Task PiEngine_ResumesWithExactSessionArgumentAndStateHandshake()
+    {
+        var argumentsPath = Path.Combine(Folder, "pi-arguments.json");
+        var script = Path.Combine(Folder, "resume-pi.ps1");
+        var shim = Path.Combine(Folder, "pi-resume.cmd");
+        var sessionPath = Path.Combine(Folder, "saved session.jsonl");
+        await File.WriteAllTextAsync(sessionPath, "{\"type\":\"session\"}\n");
+        var scriptBody = """
+            param([Parameter(ValueFromRemainingArguments=$true)][string[]]$CliArgs)
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            Set-Content -LiteralPath '__ARGS__' -Value ($CliArgs | ConvertTo-Json -Compress)
+            while (($line = [Console]::In.ReadLine()) -ne $null) {
+              $request = $line | ConvertFrom-Json
+              if ($request.type -eq 'get_state') {
+                [Console]::Out.WriteLine((@{type='response'; command='get_state'; id=$request.id; success=$true; data=@{sessionId='saved'}} | ConvertTo-Json -Compress -Depth 5))
+                [Console]::Out.Flush()
+              }
+            }
+            """.Replace("__ARGS__", argumentsPath.Replace("'", "''"));
+        await File.WriteAllTextAsync(script, scriptBody);
+        await File.WriteAllTextAsync(shim,
+            "@powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%~dp0resume-pi.ps1\" %*\r\n");
+        var settings = new AppSettings
+        {
+            Engine = "pi",
+            PiPath = shim,
+            WorkingDirectory = Folder,
+        };
+        var session = new SessionSummary(
+            EngineKind.Pi, sessionPath, "Saved", "Prompt", DateTimeOffset.UtcNow, Folder, 2);
+
+        await using var engine = new PiEngine();
+        await engine.ResumeAsync(session, settings).WaitAsync(ProcessTimeout);
+
+        var arguments = System.Text.Json.JsonSerializer.Deserialize<string[]>(
+            await File.ReadAllTextAsync(argumentsPath));
+        Assert.Equal(new[] { "--mode", "rpc", "--session", sessionPath }, arguments);
+    }
+
+    [Fact]
+    public async Task PiEngine_FailedResumeClosesProcessSoNextPromptStartsFresh()
+    {
+        var launches = Path.Combine(Folder, "resume-launches.txt");
+        var script = Path.Combine(Folder, "failed-resume-pi.ps1");
+        var shim = Path.Combine(Folder, "failed-resume-pi.cmd");
+        var sessionPath = Path.Combine(Folder, "unloadable.jsonl");
+        await File.WriteAllTextAsync(sessionPath, "{\"type\":\"session\"}\n");
+        var scriptBody = """
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            $launch = if (Test-Path '__LAUNCHES__') { [int](Get-Content '__LAUNCHES__') } else { 0 }
+            $launch++
+            Set-Content '__LAUNCHES__' $launch
+            while (($line = [Console]::In.ReadLine()) -ne $null) {
+              $request = $line | ConvertFrom-Json
+              if ($request.type -eq 'get_state') {
+                [Console]::Out.WriteLine((@{type='response'; command='get_state'; id=$request.id; success=$false; error='session rejected'} | ConvertTo-Json -Compress))
+              } elseif ($request.type -eq 'prompt') {
+                [Console]::Out.WriteLine((@{type='response'; command='prompt'; id=$request.id; success=$true} | ConvertTo-Json -Compress))
+                [Console]::Out.WriteLine((@{type='message_update'; assistantMessageEvent=@{type='text_delta'; delta=("launch${launch}:" + $request.message)}} | ConvertTo-Json -Compress -Depth 5))
+                [Console]::Out.WriteLine((@{type='agent_settled'} | ConvertTo-Json -Compress))
+              } elseif ($request.type -eq 'get_session_stats') {
+                [Console]::Out.WriteLine((@{type='response'; command='get_session_stats'; data=@{contextUsage=@{tokens=1; contextWindow=100}}} | ConvertTo-Json -Compress -Depth 5))
+              }
+              [Console]::Out.Flush()
+            }
+            """.Replace("__LAUNCHES__", launches.Replace("'", "''"));
+        await File.WriteAllTextAsync(script, scriptBody);
+        await File.WriteAllTextAsync(shim,
+            "@powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%~dp0failed-resume-pi.ps1\" %*\r\n");
+        var settings = new AppSettings
+        {
+            Engine = "pi",
+            PiPath = shim,
+            WorkingDirectory = Folder,
+        };
+        var session = new SessionSummary(
+            EngineKind.Pi, sessionPath, "Rejected", null, DateTimeOffset.UtcNow, Folder, 1);
+
+        await using var engine = new PiEngine();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => engine.ResumeAsync(session, settings).WaitAsync(ProcessTimeout));
+        var result = await engine.SendAsync(
+                new EngineRequest("fresh", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
+            .WaitAsync(ProcessTimeout);
+
+        Assert.Equal("session rejected", error.Message);
+        Assert.Equal(EngineTurnStatus.Completed, result.Status);
+        Assert.Equal("launch2:fresh", result.Text);
+        Assert.Equal("2", (await File.ReadAllTextAsync(launches)).Trim());
+    }
+
+    [Fact]
+    public async Task DroidEngine_ResumesWithLoadSessionThenContinuesOnLoadedContext()
+    {
+        var argumentsPath = Path.Combine(Folder, "droid-arguments.json");
+        var requestPath = Path.Combine(Folder, "droid-load.json");
+        var script = Path.Combine(Folder, "resume-droid.ps1");
+        var shim = Path.Combine(Folder, "droid-resume.cmd");
+        var scriptBody = """
+            param([Parameter(ValueFromRemainingArguments=$true)][string[]]$CliArgs)
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            Set-Content -LiteralPath '__ARGS__' -Value ($CliArgs | ConvertTo-Json -Compress)
+            $loaded = $false
+            while (($line = [Console]::In.ReadLine()) -ne $null) {
+              $request = $line | ConvertFrom-Json
+              if ($request.method -eq 'droid.load_session') {
+                Set-Content -LiteralPath '__REQUEST__' -Value $line
+                $loaded = $true
+                [Console]::Out.WriteLine((@{id=$request.id; result=@{session=@{messages=@(); title='Loaded'}; settings=@{modelId='loaded-model'}; cwd='__CWD__'}} | ConvertTo-Json -Compress -Depth 7))
+              } elseif ($request.method -eq 'droid.add_user_message') {
+                [Console]::Out.WriteLine((@{id=$request.id; result=@{}} | ConvertTo-Json -Compress))
+                $prefix = if ($loaded) { 'resumed:' } else { 'new:' }
+                [Console]::Out.WriteLine((@{params=@{notification=@{type='assistant_text_delta'; textDelta=($prefix + $request.params.text)}}} | ConvertTo-Json -Compress -Depth 5))
+                [Console]::Out.WriteLine((@{params=@{notification=@{type='agent_turn_completed'; reason='completed'}}} | ConvertTo-Json -Compress -Depth 5))
+              } elseif ($request.method -eq 'droid.get_context_stats') {
+                [Console]::Out.WriteLine((@{id=$request.id; result=@{used=1; limit=100}} | ConvertTo-Json -Compress -Depth 4))
+              }
+              [Console]::Out.Flush()
+            }
+            """
+            .Replace("__ARGS__", argumentsPath.Replace("'", "''"))
+            .Replace("__REQUEST__", requestPath.Replace("'", "''"))
+            .Replace("__CWD__", Folder.Replace("'", "''"));
+        await File.WriteAllTextAsync(script, scriptBody);
+        await File.WriteAllTextAsync(shim,
+            "@powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%~dp0resume-droid.ps1\" %*\r\n");
+        var settings = new AppSettings
+        {
+            Engine = "droid",
+            DroidPath = shim,
+            WorkingDirectory = Folder,
+            Model = "configured-model",
+            Autonomy = "FullAuto",
+            Reasoning = "High",
+        };
+        var session = new SessionSummary(
+            EngineKind.Droid, "session-42", "Loaded", "Prompt", DateTimeOffset.UtcNow, Folder, 8);
+
+        await using var engine = new PersistentDroidEngine();
+        await engine.ResumeAsync(session, settings).WaitAsync(ProcessTimeout);
+        var result = await engine.SendAsync(
+                new EngineRequest("continue", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
+            .WaitAsync(ProcessTimeout);
+
+        var arguments = System.Text.Json.JsonSerializer.Deserialize<string[]>(
+            await File.ReadAllTextAsync(argumentsPath));
+        Assert.Equal(new[] { "exec", "--input-format", "stream-jsonrpc", "--output-format", "stream-jsonrpc" }, arguments);
+        using var request = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(requestPath));
+        Assert.Equal("droid.load_session", request.RootElement.GetProperty("method").GetString());
+        var parameters = request.RootElement.GetProperty("params");
+        Assert.Equal("session-42", parameters.GetProperty("sessionId").GetString());
+        Assert.True(parameters.GetProperty("autoRejectPermissionRequests").GetBoolean());
+        Assert.False(parameters.TryGetProperty("cwd", out _));
+        Assert.Equal("resumed:continue", result.Text);
+        Assert.Equal("loaded-model", result.Model);
+    }
 }

@@ -62,4 +62,52 @@ public class ConversationStateTests
         Assert.True(title.Length <= 48);
         Assert.StartsWith("Explain why persistent", title);
     }
+
+    [Fact]
+    public void Resume_KeepsEngineContextSeparateFromAskDroidTurns()
+    {
+        var state = new ConversationState();
+        state.BeginTurn("local turn", Array.Empty<AttachedImage>()).Status = ConversationTurnStatus.Completed;
+        var session = new SessionSummary(
+            EngineKind.Pi,
+            "session.jsonl",
+            "Earlier engine session",
+            "First engine prompt",
+            DateTimeOffset.UtcNow,
+            Environment.CurrentDirectory,
+            12);
+
+        state.Resume(session);
+
+        Assert.Empty(state.Turns);
+        Assert.Same(session, state.ResumedSession);
+        Assert.Equal("Earlier engine session", state.Title);
+
+        var next = state.BeginTurn("continue from there", Array.Empty<AttachedImage>());
+        Assert.Same(next, Assert.Single(state.Turns));
+        Assert.Equal("continue from there", next.Question);
+    }
+
+    [Fact]
+    public void ResumedContext_InsertsBreakBeforeFirstTurnAfterEngineEnds()
+    {
+        var state = new ConversationState();
+        var session = new SessionSummary(
+            EngineKind.Droid,
+            "session-id",
+            "Loaded context",
+            null,
+            DateTimeOffset.UtcNow,
+            Environment.CurrentDirectory,
+            5);
+        state.Resume(session);
+        state.NeedsSessionBreak = true;
+
+        state.BeginTurn("start fresh", Array.Empty<AttachedImage>());
+
+        Assert.Equal(2, state.Turns.Count);
+        Assert.Equal(ConversationTurnStatus.SessionBreak, state.Turns[0].Status);
+        Assert.Equal("start fresh", state.Turns[1].Question);
+        Assert.Null(state.ResumedSession);
+    }
 }
