@@ -10,6 +10,12 @@ rewritten as the conversation grows. While an engine works, you can steer Pi's
 current turn or queue a follow-up for either engine. Images remain attached through
 queued and retried turns.
 
+![AskDroid HUD showing a live Pi conversation in Chinese](Assets/askdroid-session.png)
+
+The optional capture shield asks Windows to omit the HUD from ordinary screenshots
+and screen sharing while an answer is running. The shield is removed when the turn
+settles, so completed answers can be captured normally.
+
 ## What you need
 
 Before starting AskDroid, install and sign in to at least one supported CLI:
@@ -81,6 +87,18 @@ for the next question.
 Press `Esc` while AskDroid is idle to hide the window. You can also use the
 AskDroid icon in the notification area. Right-click it for **Toggle HUD**,
 **Settings**, or **Quit**.
+
+## Continue a past session
+
+Click the history button in the HUD to browse saved Pi or Droid sessions. The list
+starts with sessions from the selected engine and current working directory; enable
+**Include other workspaces** to search the rest of that engine's local history.
+
+Select a session and click **Continue**, or double-click it. AskDroid loads the
+engine's saved context and starts its local transcript with your next turn. Earlier
+messages remain available to the engine but are not copied into the AskDroid window.
+Sessions whose files or working directories are missing remain visible but cannot be
+opened.
 
 ## Attach an image
 
@@ -157,8 +175,9 @@ question; use the × button to remove it.
 
 ### Other options
 
-- **Shield from screen captures** hides AskDroid while an answer is running when
-  Windows supports capture exclusion.
+- **Shield from screen captures** excludes the HUD and running-status pill from
+  ordinary screenshots and screen sharing while an answer is running, when Windows
+  supports capture exclusion. The shield is removed after the turn settles.
 - **Always on top** keeps the AskDroid window above other windows.
 - **Launch at login** starts AskDroid in the notification area when you sign in.
 
