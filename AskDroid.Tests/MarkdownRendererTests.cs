@@ -180,6 +180,54 @@ public class MarkdownRendererTests
         Assert.IsType<Paragraph>(Assert.Single(blocks));
     }
 
+    [Fact]
+    public void Render_TableAcceptsSingleHyphenDelimiters()
+    {
+        var table = Assert.IsType<Table>(Assert.Single(MarkdownRenderer.Render(
+            "| Left | Center | Right |\n|-|:-:|-:|\n| A | B | C |",
+            Brushes.Black).Blocks));
+
+        var rows = Assert.Single(table.RowGroups).Rows;
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(TextAlignment.Left,
+            Assert.IsType<Paragraph>(Assert.Single(rows[0].Cells[0].Blocks)).TextAlignment);
+        Assert.Equal(TextAlignment.Center,
+            Assert.IsType<Paragraph>(Assert.Single(rows[0].Cells[1].Blocks)).TextAlignment);
+        Assert.Equal(TextAlignment.Right,
+            Assert.IsType<Paragraph>(Assert.Single(rows[0].Cells[2].Blocks)).TextAlignment);
+    }
+
+    [Fact]
+    public void Render_UnmatchedBacktickDoesNotConsumeFollowingTableCells()
+    {
+        var table = Assert.IsType<Table>(Assert.Single(MarkdownRenderer.Render(
+            "| ` | Meaning |\n|-|-|\n| ` | grave key |",
+            Brushes.Black).Blocks));
+
+        var rows = Assert.Single(table.RowGroups).Rows;
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows.Cast<TableRow>(), row => Assert.Equal(2, row.Cells.Count));
+        Assert.Equal("grave key", new TextRange(
+            rows[1].Cells[1].ContentStart,
+            rows[1].Cells[1].ContentEnd).Text.Trim());
+    }
+
+    [Fact]
+    public void Render_NullDefaultBrushLeavesInlineTextFreeToInherit()
+    {
+        var paragraph = Assert.IsType<Paragraph>(Assert.Single(MarkdownRenderer.Render(
+            "plain **bold** `code`",
+            defaultBrush: null).Blocks));
+
+        Assert.All(paragraph.Inlines.OfType<Run>(), run =>
+            Assert.Equal(DependencyProperty.UnsetValue,
+                run.ReadLocalValue(TextElement.ForegroundProperty)));
+        var boldRun = Assert.IsType<Run>(Assert.Single(
+            Assert.IsType<Bold>(paragraph.Inlines.OfType<Bold>().Single()).Inlines));
+        Assert.Equal(DependencyProperty.UnsetValue,
+            boldRun.ReadLocalValue(TextElement.ForegroundProperty));
+    }
+
     private static void AssertList(Block block, TextMarkerStyle markerStyle, int itemCount)
     {
         var list = Assert.IsType<DocumentList>(block);

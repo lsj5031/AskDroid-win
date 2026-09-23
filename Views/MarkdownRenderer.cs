@@ -22,6 +22,8 @@ internal static partial class MarkdownRenderer
         FontFamily? codeFontFamily = null,
         Brush? tableBorderBrush = null)
     {
+        var useCodeBackgroundResource = codeBackgroundBrush is null;
+        var useTableBorderResource = tableBorderBrush is null;
         codeBackgroundBrush ??= FindApplicationResource<Brush>("CodeBackgroundBrush");
         codeFontFamily ??= FindApplicationResource<FontFamily>("CodeFontFamily");
         tableBorderBrush ??= FindApplicationResource<Brush>("FieldBorderBrush");
@@ -54,7 +56,8 @@ internal static partial class MarkdownRenderer
                     document.Blocks.Add(CreateCodeBlock(
                         code.ToString(),
                         codeBackgroundBrush,
-                        codeFontFamily));
+                        codeFontFamily,
+                        useCodeBackgroundResource));
                     code.Clear();
                 }
                 inCodeBlock = !inCodeBlock;
@@ -73,6 +76,7 @@ internal static partial class MarkdownRenderer
                     defaultBrush,
                     tableBorderBrush,
                     codeFontFamily,
+                    useTableBorderResource,
                     out var table,
                     out var consumedLines))
             {
@@ -112,7 +116,8 @@ internal static partial class MarkdownRenderer
             document.Blocks.Add(CreateCodeBlock(
                 code.ToString(),
                 codeBackgroundBrush,
-                codeFontFamily));
+                codeFontFamily,
+                useCodeBackgroundResource));
 
         return document;
     }
@@ -123,6 +128,7 @@ internal static partial class MarkdownRenderer
         Brush? brush,
         Brush? borderBrush,
         FontFamily? codeFontFamily,
+        bool useBorderResource,
         out Table table,
         out int consumedLines)
     {
@@ -174,6 +180,7 @@ internal static partial class MarkdownRenderer
             brush,
             borderBrush,
             codeFontFamily,
+            useBorderResource,
             isHeader: true);
         foreach (var row in rows)
         {
@@ -185,6 +192,7 @@ internal static partial class MarkdownRenderer
                 brush,
                 borderBrush,
                 codeFontFamily,
+                useBorderResource,
                 isHeader: false);
         }
 
@@ -200,6 +208,7 @@ internal static partial class MarkdownRenderer
         Brush? brush,
         Brush? borderBrush,
         FontFamily? codeFontFamily,
+        bool useBorderResource,
         bool isHeader)
     {
         var row = new TableRow();
@@ -226,9 +235,12 @@ internal static partial class MarkdownRenderer
             {
                 Padding = new Thickness(7, 5, 7, 5),
             };
-            if (borderBrush is not null)
-            {
+            if (useBorderResource)
+                cell.SetResourceReference(TableCell.BorderBrushProperty, "FieldBorderBrush");
+            else if (borderBrush is not null)
                 cell.BorderBrush = borderBrush;
+            if (useBorderResource || borderBrush is not null)
+            {
                 cell.BorderThickness = new Thickness(
                     0,
                     0,
@@ -245,7 +257,7 @@ internal static partial class MarkdownRenderer
         var cells = new List<string>();
         var cell = new StringBuilder();
         var trimmed = line.Trim();
-        var inCode = false;
+        var codeDelimiterLength = 0;
         hasSeparator = false;
 
         for (var index = 0; index < trimmed.Length; index++)
@@ -262,12 +274,22 @@ internal static partial class MarkdownRenderer
 
             if (character == '`')
             {
-                inCode = !inCode;
-                cell.Append(character);
+                var runLength = 1;
+                while (index + runLength < trimmed.Length && trimmed[index + runLength] == '`')
+                    runLength++;
+
+                if (codeDelimiterLength == runLength)
+                    codeDelimiterLength = 0;
+                else if (codeDelimiterLength == 0 &&
+                         HasMatchingBacktickRun(trimmed, index + runLength, runLength))
+                    codeDelimiterLength = runLength;
+
+                cell.Append('`', runLength);
+                index += runLength - 1;
                 continue;
             }
 
-            if (character == '|' && !inCode)
+            if (character == '|' && codeDelimiterLength == 0)
             {
                 cells.Add(cell.ToString().Trim());
                 cell.Clear();
@@ -284,6 +306,23 @@ internal static partial class MarkdownRenderer
         if (EndsWithUnescapedPipe(trimmed) && cells.Count > 0 && cells[^1].Length == 0)
             cells.RemoveAt(cells.Count - 1);
         return cells;
+    }
+
+    private static bool HasMatchingBacktickRun(string text, int startIndex, int expectedLength)
+    {
+        for (var index = startIndex; index < text.Length; index++)
+        {
+            if (text[index] != '`')
+                continue;
+
+            var runLength = 1;
+            while (index + runLength < text.Length && text[index + runLength] == '`')
+                runLength++;
+            if (runLength == expectedLength)
+                return true;
+            index += runLength - 1;
+        }
+        return false;
     }
 
     private static bool EndsWithUnescapedPipe(string text)
@@ -304,7 +343,7 @@ internal static partial class MarkdownRenderer
         var alignRight = value.EndsWith(':');
         var start = alignLeft ? 1 : 0;
         var end = alignRight ? value.Length - 1 : value.Length;
-        if (end - start < 3)
+        if (end - start < 1)
         {
             alignment = TextAlignment.Left;
             return false;
@@ -363,12 +402,14 @@ internal static partial class MarkdownRenderer
         list = null;
         if (trimmed.StartsWith("# ", StringComparison.Ordinal))
         {
-            document.Blocks.Add(new Paragraph(new Bold(new Run(trimmed[2..])))
+            var heading = new Paragraph(new Bold(new Run(trimmed[2..])))
             {
                 FontSize = 20,
                 Margin = new Thickness(0, 0, 0, 8),
-                Foreground = brush,
-            });
+            };
+            if (brush is not null)
+                heading.Foreground = brush;
+            document.Blocks.Add(heading);
             return true;
         }
 
@@ -376,12 +417,14 @@ internal static partial class MarkdownRenderer
             trimmed.StartsWith("### ", StringComparison.Ordinal))
         {
             var text = trimmed[(trimmed.IndexOf(' ') + 1)..];
-            document.Blocks.Add(new Paragraph(new Bold(new Run(text)))
+            var heading = new Paragraph(new Bold(new Run(text)))
             {
                 FontSize = trimmed.StartsWith("## ", StringComparison.Ordinal) ? 17 : 15,
                 Margin = new Thickness(0, 4, 0, 6),
-                Foreground = brush,
-            });
+            };
+            if (brush is not null)
+                heading.Foreground = brush;
+            document.Blocks.Add(heading);
             return true;
         }
 
@@ -421,15 +464,15 @@ internal static partial class MarkdownRenderer
         foreach (Match match in InlinePattern.Matches(text))
         {
             if (match.Index > position)
-                inlines.Add(new Run(text[position..match.Index]) { Foreground = brush });
+                inlines.Add(CreateRun(text[position..match.Index], brush));
 
             if (match.Groups[1].Success)
-                inlines.Add(new Bold(new Run(match.Groups[2].Value)) { Foreground = brush });
+                inlines.Add(new Bold(CreateRun(match.Groups[2].Value, brush)));
             else if (match.Groups[3].Success)
-                inlines.Add(new Italic(new Run(match.Groups[4].Value)) { Foreground = brush });
+                inlines.Add(new Italic(CreateRun(match.Groups[4].Value, brush)));
             else
             {
-                var codeRun = new Run(match.Groups[6].Value) { Foreground = brush };
+                var codeRun = CreateRun(match.Groups[6].Value, brush);
                 if (codeFontFamily is not null)
                     codeRun.FontFamily = codeFontFamily;
                 inlines.Add(codeRun);
@@ -439,7 +482,15 @@ internal static partial class MarkdownRenderer
         }
 
         if (position < text.Length)
-            inlines.Add(new Run(text[position..]) { Foreground = brush });
+            inlines.Add(CreateRun(text[position..], brush));
+    }
+
+    private static Run CreateRun(string text, Brush? brush)
+    {
+        var run = new Run(text);
+        if (brush is not null)
+            run.Foreground = brush;
+        return run;
     }
 
     [GeneratedRegex(@"(\*\*(.+?)\*\*)|(\*(.+?)\*)|(`(.+?)`)")]
@@ -448,13 +499,16 @@ internal static partial class MarkdownRenderer
     private static Paragraph CreateCodeBlock(
         string code,
         Brush? background,
-        FontFamily? fontFamily)
+        FontFamily? fontFamily,
+        bool useBackgroundResource)
     {
         var paragraph = new Paragraph(new Run(code))
         {
             Padding = new Thickness(8),
         };
-        if (background is not null)
+        if (useBackgroundResource)
+            paragraph.SetResourceReference(Block.BackgroundProperty, "CodeBackgroundBrush");
+        else if (background is not null)
             paragraph.Background = background;
         if (fontFamily is not null)
             paragraph.FontFamily = fontFamily;
