@@ -22,13 +22,13 @@
         <Style TargetType="{x:Type ComboBox}" BasedOn="{StaticResource ThemedComboBox}" />
         <Style TargetType="CheckBox" BasedOn="{StaticResource CheckStyle}" />
         <Style x:Key="SectionHeading" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,10" />
         </Style>
         <Style x:Key="FieldLabel" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource DimBrush}" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Margin" Value="0,0,0,6" />
@@ -50,7 +50,7 @@
             <Border x:Name="TitleBar" Padding="20,14,12,10" Background="Transparent"
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid>
-                    <TextBlock Text="Settings" Foreground="{StaticResource TextBrush}"
+                    <TextBlock Text="Settings" Foreground="{DynamicResource TextBrush}"
                                FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <Button x:Name="CloseButton" Width="32" Height="32" HorizontalAlignment="Right"
                             Padding="0" Content="&#x2715;" ToolTip="Close settings"
@@ -79,7 +79,7 @@
                                FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
                                AutomationProperties.LiveSetting="Assertive" />
 
-                    <Border Height="1" Background="{StaticResource FieldBorderBrush}" Margin="0,18,0,16" />
+                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,18,0,16" />
 
                     <TextBlock Text="Engine" Style="{StaticResource SectionHeading}" />
                     <ComboBox x:Name="EngineBox" Margin="0,0,0,12"
@@ -114,7 +114,7 @@
                         <ComboBoxItem Content="High" Tag="high" />
                     </ComboBox>
 
-                    <Border Height="1" Background="{StaticResource FieldBorderBrush}" Margin="0,18,0,16" />
+                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,18,0,16" />
 
                     <TextBlock Text="Paths" Style="{StaticResource SectionHeading}" />
                     <StackPanel x:Name="PiPathPanel">
@@ -164,7 +164,7 @@
                         <Button x:Name="BrowseArchiveButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse..." />
                     </Grid>
 
-                    <Border Height="1" Background="{StaticResource FieldBorderBrush}" Margin="0,18,0,16" />
+                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,18,0,16" />
 
                     <TextBlock Text="Behaviour" Style="{StaticResource SectionHeading}" />
                     <CheckBox x:Name="ShieldBox" Content="Shield from screen captures" Margin="0,0,0,10" />
@@ -173,7 +173,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Row="2" BorderBrush="{StaticResource FieldBorderBrush}" BorderThickness="0,1,0,0"
+            <Border Grid.Row="2" BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="0,1,0,0"
                     Padding="20,12,20,16">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="CancelButton" MinWidth="88" Content="Cancel" IsCancel="True" />

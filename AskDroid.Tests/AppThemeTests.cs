@@ -49,6 +49,25 @@ public sealed class AppThemeTests
         Assert.Equal(Colors.GhostWhite, codeBrush.Color);
     }
 
+    [Fact]
+    public void ApplyTheme_ReplacesFrozenApplicationBrushes()
+    {
+        var frozen = new SolidColorBrush(Colors.White);
+        frozen.Freeze();
+        var resources = new ResourceDictionary
+        {
+            ["PanelBrush"] = frozen,
+            ["LightPalette"] = Palette(("PanelBrush", Colors.White)),
+            ["DarkPalette"] = Palette(("PanelBrush", Colors.Black)),
+        };
+
+        AppTheme.ApplyTheme(resources, useLightTheme: false);
+
+        var replacement = Assert.IsType<SolidColorBrush>(resources["PanelBrush"]);
+        Assert.NotSame(frozen, replacement);
+        Assert.Equal(Colors.Black, replacement.Color);
+    }
+
     private static ResourceDictionary Palette(params (string Key, Color Color)[] entries)
     {
         var palette = new ResourceDictionary();

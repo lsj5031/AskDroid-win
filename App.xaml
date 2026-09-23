@@ -34,8 +34,8 @@
         <FontFamily x:Key="UiFontFamily">Segoe UI Variable, Segoe UI, Global User Interface</FontFamily>
         <FontFamily x:Key="CodeFontFamily">Cascadia Mono, Consolas, Global Monospace</FontFamily>
 
-        <!-- AppTheme updates the shared brushes in place so both StaticResource and
-             DynamicResource consumers follow Windows theme changes at runtime. -->
+        <!-- AppTheme replaces frozen application brushes when Windows changes theme;
+             palette consumers therefore use DynamicResource. -->
         <ResourceDictionary x:Key="LightPalette">
             <SolidColorBrush x:Key="PanelBrush" Color="#FFF5F7FA" />
             <SolidColorBrush x:Key="PanelBorderBrush" Color="#1A0F1720" />
@@ -110,6 +110,20 @@
             <Setter Property="FontSize" Value="14" />
             <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
                 <Trigger Property="IsKeyboardFocusWithin" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
