@@ -1,4 +1,5 @@
 using AskDroid.Views;
+using AskDroid.Services;
 using System.Windows.Input;
 using Xunit;
 
@@ -11,22 +12,33 @@ public class SettingsWindowTests
     [InlineData("Windows+Shift+F12")]
     [InlineData("Control+1")]
     [InlineData("Ctrl+Enter")]
-    public void HotkeyParser_AcceptsModifiedSingleKeys(string hotkey)
+    [InlineData("Alt+Back")]
+    [InlineData("F1")]
+    [InlineData("F12")]
+    [InlineData("F24")]
+    [InlineData("Pause")]
+    [InlineData("PrintScreen")]
+    [InlineData("Scroll")]
+    public void HotkeyParser_AcceptsSingleKeysWithOrWithoutModifiers(string hotkey)
     {
-        Assert.True(SettingsWindow.TryParseHotkey(hotkey, out var modifiers, out var virtualKey));
-        Assert.NotEqual(0u, modifiers);
-        Assert.NotEqual(0u, virtualKey);
+        Assert.True(HotkeyManager.TryParse(hotkey, out _, out var virtualKey));
+        Assert.NotEqual(0, virtualKey);
     }
 
     [Theory]
     [InlineData("")]
-    [InlineData("D")]
     [InlineData("Ctrl")]
     [InlineData("Ctrl+D+E")]
     [InlineData("Ctrl+NotAKey")]
-    public void HotkeyParser_RejectsInvalidOrUnmodifiedValues(string hotkey)
+    [InlineData("D")]
+    [InlineData("1")]
+    [InlineData("Space")]
+    [InlineData("Back")]
+    [InlineData("Delete")]
+    [InlineData("Enter")]
+    public void HotkeyParser_RejectsInvalidValues(string hotkey)
     {
-        Assert.False(SettingsWindow.TryParseHotkey(hotkey, out _, out _));
+        Assert.False(HotkeyManager.TryParse(hotkey, out _, out _));
     }
 
     [Theory]

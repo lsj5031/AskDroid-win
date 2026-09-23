@@ -14,10 +14,6 @@ public partial class SettingsWindow : Window
 {
     private const string DefaultHotkey = "Ctrl+Alt+D";
     private const int ProbeHotkeyId = 0xA5F0;
-    private const uint ModAlt = 0x0001;
-    private const uint ModControl = 0x0002;
-    private const uint ModShift = 0x0004;
-    private const uint ModWin = 0x0008;
     private const uint MonitorDefaultToNearest = 0x00000002;
 
     private readonly AppSettings _loaded;
@@ -101,12 +97,6 @@ public partial class SettingsWindow : Window
                 Key.LeftShift or Key.RightShift or
                 Key.LWin or Key.RWin)
                 return; // waiting for the non-modifier part of the combo
-
-            if (modifiers == ModifierKeys.None)
-            {
-                ShowHotkeyError("Include Ctrl, Alt, Shift, or Win in the hotkey.");
-                return;
-            }
 
             var combo = new StringBuilder();
             if (modifiers.HasFlag(ModifierKeys.Control)) combo.Append("Ctrl+");
@@ -211,13 +201,13 @@ public partial class SettingsWindow : Window
     private bool ValidateHotkey()
     {
         var hotkey = HotkeyBox.Text.Trim();
-        if (!TryParseHotkey(hotkey, out var modifiers, out var virtualKey))
+        if (!HotkeyManager.TryParse(hotkey, out var modifiers, out var virtualKey))
         {
-            ShowHotkeyError("Choose a key combination containing Ctrl, Alt, Shift, or Win.");
+            ShowHotkeyError("Use a modifier, or choose F1-F24, Pause, Print Screen, or Scroll Lock.");
             return false;
         }
 
-        if (TryParseHotkey(_loaded.Hotkey, out var loadedModifiers, out var loadedVirtualKey) &&
+        if (HotkeyManager.TryParse(_loaded.Hotkey, out var loadedModifiers, out var loadedVirtualKey) &&
             modifiers == loadedModifiers && virtualKey == loadedVirtualKey)
         {
             ClearHotkeyError();
@@ -234,7 +224,7 @@ public partial class SettingsWindow : Window
         return true;
     }
 
-    private bool CanRegisterHotkey(uint modifiers, uint virtualKey)
+    private bool CanRegisterHotkey(int modifiers, int virtualKey)
     {
         var registered = false;
         try
@@ -262,53 +252,6 @@ public partial class SettingsWindow : Window
         HotkeyError.Visibility = Visibility.Collapsed;
     }
 
-    internal static bool TryParseHotkey(string combo, out uint modifiers, out uint virtualKey)
-    {
-        modifiers = 0;
-        virtualKey = 0;
-
-        if (string.IsNullOrWhiteSpace(combo))
-            return false;
-
-        foreach (var raw in combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            switch (raw.ToLowerInvariant())
-            {
-                case "ctrl":
-                case "control":
-                    modifiers |= ModControl;
-                    break;
-                case "alt":
-                    modifiers |= ModAlt;
-                    break;
-                case "shift":
-                    modifiers |= ModShift;
-                    break;
-                case "win":
-                case "windows":
-                    modifiers |= ModWin;
-                    break;
-                default:
-                    if (virtualKey != 0)
-                        return false;
-
-                    if (raw.Length == 1)
-                    {
-                        virtualKey = char.ToUpperInvariant(raw[0]);
-                        break;
-                    }
-
-                    if (!Enum.TryParse(raw, ignoreCase: true, out Key key))
-                        return false;
-
-                    virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
-                    break;
-            }
-        }
-
-        return modifiers != 0 && virtualKey != 0;
-    }
-
     private void ConstrainToWorkArea()
     {
         var handle = new WindowInteropHelper(this).Handle;
@@ -326,7 +269,7 @@ public partial class SettingsWindow : Window
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint virtualKey);
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, int modifiers, int virtualKey);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

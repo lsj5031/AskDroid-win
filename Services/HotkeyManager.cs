@@ -83,7 +83,7 @@ internal sealed class HotkeyManager : IDisposable
         return IntPtr.Zero;
     }
 
-    private static bool TryParse(string combo, out int modifiers, out int virtualKey)
+    internal static bool TryParse(string combo, out int modifiers, out int virtualKey)
     {
         modifiers = 0;
         virtualKey = 0;
@@ -110,6 +110,9 @@ internal sealed class HotkeyManager : IDisposable
                     modifiers |= MOD_WIN;
                     break;
                 default:
+                    if (virtualKey != 0)
+                        return false;
+
                     if (raw.Length == 1)
                     {
                         virtualKey = char.ToUpperInvariant(raw[0]);
@@ -124,8 +127,13 @@ internal sealed class HotkeyManager : IDisposable
             }
         }
 
-        return virtualKey != 0;
+        return virtualKey != 0 &&
+            (modifiers != 0 || IsSafeUnmodifiedKey(KeyInterop.KeyFromVirtualKey(virtualKey)));
     }
+
+    internal static bool IsSafeUnmodifiedKey(Key key) =>
+        key >= Key.F1 && key <= Key.F24 ||
+        key is Key.Pause or Key.PrintScreen or Key.Scroll;
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
