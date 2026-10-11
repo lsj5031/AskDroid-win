@@ -12,6 +12,69 @@ public class PersistentEngineTests : TempDirFixture
 {
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
 
+    [Theory]
+    [InlineData("interrupt", "Interrupted")]
+    [InlineData("close", "Failed")]
+    [InlineData("exit", "Failed")]
+    public async Task PiEngine_UnfinishedTurnSettlesWhenStopped(
+        string action, string expectedStatus)
+    {
+        var script = Path.Combine(Folder, "unfinished-pi.ps1");
+        var shim = Path.Combine(Folder, "pi.cmd");
+        await File.WriteAllTextAsync(script, """
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            while (($line = [Console]::In.ReadLine()) -ne $null) {
+              $request = $line | ConvertFrom-Json
+              if ($request.type -eq 'prompt') {
+                [Console]::Out.WriteLine((@{type='message_update'; assistantMessageEvent=@{type='text_delta'; delta='partial answer'}} | ConvertTo-Json -Compress -Depth 5))
+                [Console]::Out.Flush()
+                if ($request.message -eq 'exit') { exit 7 }
+                if ($request.message -eq 'recover') {
+                  [Console]::Out.WriteLine((@{type='agent_settled'} | ConvertTo-Json -Compress))
+                  [Console]::Out.Flush()
+                }
+              }
+            }
+            """);
+        await File.WriteAllTextAsync(shim,
+            "@powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%~dp0unfinished-pi.ps1\"\r\n");
+        var settings = new AppSettings { PiPath = shim, WorkingDirectory = Folder };
+        await using var engine = new PiEngine();
+        var streamed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.Signal += signal =>
+        {
+            if (signal is EngineSignal.TextDelta)
+                streamed.TrySetResult(true);
+        };
+
+        var pending = engine.SendAsync(
+            new EngineRequest(action, Array.Empty<AttachedImage>(), settings), Guid.NewGuid());
+        await streamed.Task.WaitAsync(ProcessTimeout);
+        if (action != "exit")
+        {
+            Assert.False(pending.IsCompleted);
+            if (action == "interrupt")
+                await engine.InterruptAsync().WaitAsync(ProcessTimeout);
+            else
+                await engine.CloseAsync().WaitAsync(ProcessTimeout);
+        }
+
+        var result = await pending.WaitAsync(ProcessTimeout);
+        Assert.Equal(expectedStatus, result.Status.ToString());
+        Assert.Equal("partial answer", result.Text);
+        Assert.False(engine.IsRunning);
+        if (action == "exit")
+            Assert.Equal("Pi exited with code 7.", result.Error);
+        if (action == "interrupt")
+        {
+            var recovered = await engine.SendAsync(
+                    new EngineRequest("recover", Array.Empty<AttachedImage>(), settings), Guid.NewGuid())
+                .WaitAsync(ProcessTimeout);
+            Assert.Equal(EngineTurnStatus.Completed, recovered.Status);
+            Assert.Equal("partial answer", recovered.Text);
+        }
+    }
+
     [Fact]
     public async Task PiEngine_ReusesOneCommandShimAcrossTurns()
     {

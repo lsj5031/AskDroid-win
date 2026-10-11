@@ -51,7 +51,6 @@ internal sealed record DroidRunResult
 internal sealed class DroidEngine : IDisposable
 {
     private const int InitializeTimeoutSeconds = 25;
-    private const int TurnTimeoutSeconds = 600;
 
     private readonly object _stateLock = new();
     private readonly object _writeLock = new();
@@ -148,9 +147,6 @@ internal sealed class DroidEngine : IDisposable
         _ = GuardTimeoutAsync(_timeouts.Token, TimeSpan.FromSeconds(InitializeTimeoutSeconds),
             stalled: () => !_initialized,
             message: "Droid did not start a session in time.");
-        _ = GuardTimeoutAsync(_timeouts.Token, TimeSpan.FromSeconds(TurnTimeoutSeconds),
-            stalled: () => !_finished,
-            message: "Droid did not finish in 10 minutes.");
 
         var stdoutTask = ReadStdoutAsync();
         var stderrTask = ReadStderrAsync();

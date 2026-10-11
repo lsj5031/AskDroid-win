@@ -242,15 +242,13 @@ internal abstract class JsonLineEngineClient : IEngineClient
         {
             await _ready.Task.WaitAsync(TimeSpan.FromSeconds(25)).ConfigureAwait(false);
             await SendPromptAsync(request, turnId).ConfigureAwait(false);
-            var status = await turn.Completion.Task
-                .WaitAsync(TimeSpan.FromMinutes(10))
-                .ConfigureAwait(false);
+            var status = await turn.Completion.Task.ConfigureAwait(false);
             try { await RequestContextStatsAsync().ConfigureAwait(false); } catch { }
             return Snapshot(turn, status);
         }
         catch (TimeoutException)
         {
-            turn.Error ??= $"{Kind.DisplayName()} did not finish in 10 minutes.";
+            turn.Error ??= $"{Kind.DisplayName()} did not start a session in time.";
             await AbortWireAsync().ConfigureAwait(false);
             FinishTurn(turn, EngineTurnStatus.Failed);
             return Snapshot(turn, EngineTurnStatus.Failed);
