@@ -50,11 +50,12 @@ internal sealed class ConversationState
     public bool NeedsSessionBreak { get; set; }
     public SessionSummary? ResumedSession { get; private set; }
 
-    public void Resume(SessionSummary session)
+    public void Resume(SessionSummary session, IReadOnlyList<ConversationTurn> turns)
     {
         Clear();
         ResumedSession = session;
         Title = session.Title;
+        _turns.AddRange(turns);
     }
 
     public ConversationTurn BeginTurn(string prompt, IReadOnlyList<AttachedImage> images)

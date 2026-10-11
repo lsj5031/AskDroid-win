@@ -95,8 +95,10 @@ starts with sessions from the selected engine and current working directory; ena
 **Include other workspaces** to search the rest of that engine's local history.
 
 Select a session and click **Continue**, or double-click it. AskDroid loads the
-engine's saved context and starts its local transcript with your next turn. Earlier
-messages remain available to the engine but are not copied into the AskDroid window.
+engine's saved context and restores earlier questions and answers in the transcript.
+The latest turn opens automatically; click an earlier question to expand it. Each
+turn's **Activity** section shows saved thinking, tool calls, and tool results when
+available. Historical image attachments are indicated in the question text.
 Sessions whose files or working directories are missing remain visible but cannot be
 opened.
 

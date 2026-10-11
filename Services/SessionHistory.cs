@@ -12,6 +12,8 @@ internal sealed record SessionSummary(
     string WorkingDirectory,
     int MessageCount)
 {
+    public string? TranscriptPath { get; init; }
+
     public bool IsAvailable => Directory.Exists(WorkingDirectory) &&
         (Engine != EngineKind.Pi || File.Exists(ResumeReference));
 
@@ -90,6 +92,145 @@ internal sealed class SessionHistory
             }
             return sessions;
         }, cancellationToken);
+
+    public Task<IReadOnlyList<ConversationTurn>> LoadTurnsAsync(SessionSummary session) =>
+        Task.Run<IReadOnlyList<ConversationTurn>>(() =>
+        {
+            var path = session.TranscriptPath ??
+                (session.Engine == EngineKind.Pi ? session.ResumeReference :
+                    throw new InvalidOperationException("The session transcript path is unavailable."));
+            var entries = new List<JsonElement>();
+            foreach (var line in File.ReadLines(path))
+            {
+                if (!TryParse(line, out var document))
+                    continue;
+                using (document)
+                    entries.Add(document.RootElement.Clone());
+            }
+
+            // Pi files contain a tree of branches. Resume follows the last leaf,
+            // so exclude messages from branches that are no longer selected.
+            var leaf = entries.LastOrDefault();
+            if (session.Engine == EngineKind.Pi &&
+                leaf.ValueKind == JsonValueKind.Object && leaf.TryGetProperty("parentId", out _))
+            {
+                var byId = entries.Where(entry => String(entry, "id") is not null)
+                    .GroupBy(entry => String(entry, "id")!)
+                    .ToDictionary(group => group.Key, group => group.Last());
+                var branch = new List<JsonElement>();
+                var visited = new HashSet<string>();
+                while (String(leaf, "id") is { } id && visited.Add(id))
+                {
+                    branch.Add(leaf);
+                    if (String(leaf, "parentId") is not { } parent || !byId.TryGetValue(parent, out leaf))
+                        break;
+                }
+                branch.Reverse();
+                entries = branch;
+            }
+
+            var turns = new List<ConversationTurn>();
+            ConversationTurn? turn = null;
+            var toolNames = new Dictionary<string, string>();
+            foreach (var entry in entries)
+            {
+                if (String(entry, "type") == "agent_turn_outcome" && turn is not null)
+                {
+                    var reason = String(entry, "reason");
+                    if (reason == "error")
+                        turn.Status = ConversationTurnStatus.Failed;
+                    else if (reason is "interrupted" or "cancelled" or "aborted")
+                        turn.Status = ConversationTurnStatus.Interrupted;
+                    continue;
+                }
+                if (String(entry, "type") != "message" ||
+                    !entry.TryGetProperty("message", out var message) ||
+                    message.ValueKind != JsonValueKind.Object ||
+                    !message.TryGetProperty("content", out var content))
+                    continue;
+
+                var role = String(message, "role");
+                if (role is not ("user" or "assistant" or "toolResult") ||
+                    String(message, "visibility") == "llm_only")
+                    continue;
+                var text = ContentText(content);
+                if (role == "user")
+                {
+                    var hasImage = content.ValueKind == JsonValueKind.Array &&
+                        content.EnumerateArray().Any(block => String(block, "type") == "image");
+                    if (!string.IsNullOrWhiteSpace(text) || hasImage)
+                    {
+                        turn = new ConversationTurn
+                        {
+                            Id = Guid.NewGuid(),
+                            Question = hasImage ? text + "\n[Attached image]" : text,
+                            Images = Array.Empty<AttachedImage>(),
+                            Status = ConversationTurnStatus.Completed,
+                        };
+                        turns.Add(turn);
+                    }
+                }
+                if (turn is null)
+                    continue;
+
+                if (role == "assistant")
+                {
+                    if (text.Length > 0)
+                        turn.Answer += (turn.Answer.Length > 0 ? "\n\n" : "") + text;
+                    var stopReason = String(message, "stopReason");
+                    if (stopReason is "error" or "aborted")
+                    {
+                        turn.Status = stopReason == "error"
+                            ? ConversationTurnStatus.Failed : ConversationTurnStatus.Interrupted;
+                        turn.Error = String(message, "errorMessage");
+                    }
+                }
+                else if (role == "toolResult")
+                {
+                    turn.Log.Add($"{String(message, "toolName") ?? "Tool"} result:\n{text}");
+                }
+
+                if (content.ValueKind != JsonValueKind.Array)
+                    continue;
+                foreach (var block in content.EnumerateArray())
+                {
+                    switch (String(block, "type"))
+                    {
+                        case "thinking" when role == "assistant":
+                            var thinking = String(block, "thinking") ?? String(block, "text");
+                            if (!string.IsNullOrEmpty(thinking))
+                                turn.Thinking += (turn.Thinking.Length > 0 ? "\n\n" : "") + thinking;
+                            break;
+                        case "toolCall" or "tool_use" when role == "assistant":
+                            var name = String(block, "name") ?? "Tool";
+                            if (String(block, "id") is { } toolId)
+                                toolNames[toolId] = name;
+                            var input = block.TryGetProperty("arguments", out var arguments) ? arguments :
+                                block.TryGetProperty("input", out var toolInput) ? toolInput : default;
+                            turn.Log.Add(name + (input.ValueKind != JsonValueKind.Undefined
+                                ? "\n" + input.GetRawText() : ""));
+                            break;
+                        case "tool_result":
+                            var resultName = String(block, "tool_use_id") is { } resultId &&
+                                toolNames.TryGetValue(resultId, out var knownName) ? knownName : "Tool";
+                            var output = block.TryGetProperty("content", out var resultContent)
+                                ? ContentText(resultContent) : "";
+                            turn.Log.Add($"{resultName} result:\n{output}");
+                            break;
+                    }
+                }
+            }
+            return turns;
+        });
+
+    private static string ContentText(JsonElement content) => content.ValueKind switch
+    {
+        JsonValueKind.String => content.GetString() ?? "",
+        JsonValueKind.Array => string.Join("\n", content.EnumerateArray()
+            .Where(block => String(block, "type") == "text")
+            .Select(block => String(block, "text"))),
+        _ => "",
+    };
 
     internal static bool PathsEqual(string left, string right)
     {
@@ -184,7 +325,7 @@ internal sealed class SessionHistory
                 firstPrompt,
                 candidate.LastActivity,
                 candidate.WorkingDirectory,
-                messageCount);
+                messageCount) { TranscriptPath = candidate.Path };
         }
         catch (IOException)
         {
@@ -227,7 +368,7 @@ internal sealed class SessionHistory
                 firstPrompt,
                 candidate.LastActivity,
                 candidate.WorkingDirectory,
-                messageCount);
+                messageCount) { TranscriptPath = candidate.Path };
         }
         catch (IOException)
         {

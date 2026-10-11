@@ -9,6 +9,71 @@ namespace AskDroid.Tests;
 public sealed class SessionHistoryTests : TempDirFixture
 {
     [Fact]
+    public async Task PiTranscript_RestoresMessagesAndActivitiesFromTheSelectedBranch()
+    {
+        var piRoot = Directory.CreateDirectory(Path.Combine(Folder, "pi")).FullName;
+        WriteSession(piRoot, "branched.jsonl",
+            Json(new { type = "session", id = "session", cwd = Folder }),
+            Json(new { type = "message", id = "u1", parentId = (string?)null, message = new { role = "user", content = "First question\nwith formatting" } }),
+            Json(new { type = "message", id = "discarded", parentId = "u1", message = new { role = "assistant", content = "Discarded answer" } }),
+            Json(new { type = "message", id = "a1", parentId = "u1", message = new { role = "assistant", content = new object[] {
+                new { type = "thinking", thinking = "Check the saved file." },
+                new { type = "text", text = "Let me check." },
+                new { type = "toolCall", id = "tool1", name = "read", arguments = new { path = "notes.txt" } } } } }),
+            "{broken",
+            Json(new { type = "message", id = "t1", parentId = "a1", message = new { role = "toolResult", toolName = "read", content = new[] { new { type = "text", text = "Saved file contents" } } } }),
+            Json(new { type = "message", id = "a2", parentId = "t1", message = new { role = "assistant", content = "**First answer**\n\nDetails." } }),
+            Json(new { type = "message", id = "u2", parentId = "a2", message = new { role = "user", content = "Second question" } }),
+            Json(new { type = "message", id = "a3", parentId = "u2", message = new { role = "assistant", content = "Partial second answer", stopReason = "aborted" } }),
+            Json(new { type = "session_info", id = "name", parentId = "a3", name = "Selected conversation" }));
+        var history = new SessionHistory(piRoot, Path.Combine(Folder, "droid"));
+        var session = Assert.Single(await history.DiscoverAsync(EngineKind.Pi, Folder, false));
+
+        var turns = await history.LoadTurnsAsync(session);
+
+        Assert.Equal(2, turns.Count);
+        Assert.Equal("First question\nwith formatting", turns[0].Question);
+        Assert.Equal("Let me check.\n\n**First answer**\n\nDetails.", turns[0].Answer);
+        Assert.Equal("Check the saved file.", turns[0].Thinking);
+        Assert.Equal(new[] { "read\n{\"path\":\"notes.txt\"}", "read result:\nSaved file contents" }, turns[0].Log);
+        Assert.Equal(ConversationTurnStatus.Completed, turns[0].Status);
+        Assert.Equal("Second question", turns[1].Question);
+        Assert.Equal("Partial second answer", turns[1].Answer);
+        Assert.Equal(ConversationTurnStatus.Interrupted, turns[1].Status);
+    }
+
+    [Fact]
+    public async Task DroidTranscript_AttachesToolResultsToTheirTurnAndSkipsInternalPrompts()
+    {
+        var droidRoot = Directory.CreateDirectory(Path.Combine(Folder, "droid")).FullName;
+        WriteSession(droidRoot, "saved-id.jsonl",
+            Json(new { type = "session_start", title = "Saved conversation", cwd = Folder }),
+            Json(new { type = "message", message = new { role = "user", visibility = "llm_only", content = "Internal instructions" } }),
+            Json(new { type = "message", message = new { role = "user", content = new[] { new { type = "text", text = "Review the file" } } } }),
+            Json(new { type = "message", message = new { role = "assistant", content = new object[] {
+                new { type = "thinking", thinking = "Read it first." },
+                new { type = "tool_use", id = "tool1", name = "Read", input = new { file_path = "notes.txt" } } } } }),
+            Json(new { type = "message", message = new { role = "user", content = new[] { new { type = "tool_result", tool_use_id = "tool1", content = "Line 1\nLine 2" } } } }),
+            Json(new { type = "message", message = new { role = "user", visibility = "llm_only", content = "Internal reminder" } }),
+            Json(new { type = "message", message = new { role = "assistant", content = "The file is correct." } }),
+            Json(new { type = "message", message = new { role = "user", content = "Now check the tests" } }),
+            Json(new { type = "message", message = new { role = "assistant", content = "Could not finish" } }),
+            Json(new { type = "agent_turn_outcome", reason = "error" }));
+        var history = new SessionHistory(Path.Combine(Folder, "pi"), droidRoot);
+        var session = Assert.Single(await history.DiscoverAsync(EngineKind.Droid, Folder, false));
+
+        var turns = await history.LoadTurnsAsync(session);
+
+        Assert.Equal(2, turns.Count);
+        Assert.Equal("Review the file", turns[0].Question);
+        Assert.Equal("The file is correct.", turns[0].Answer);
+        Assert.Equal("Read it first.", turns[0].Thinking);
+        Assert.Equal(new[] { "Read\n{\"file_path\":\"notes.txt\"}", "Read result:\nLine 1\nLine 2" }, turns[0].Log);
+        Assert.Equal("Now check the tests", turns[1].Question);
+        Assert.Equal(ConversationTurnStatus.Failed, turns[1].Status);
+    }
+
+    [Fact]
     public async Task PiDiscovery_UsesLatestNameAndFirstUserPromptWhileSkippingCorruptEntries()
     {
         var workspace = Directory.CreateDirectory(Path.Combine(Folder, "current")).FullName;

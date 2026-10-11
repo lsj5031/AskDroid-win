@@ -64,7 +64,7 @@ public class ConversationStateTests
     }
 
     [Fact]
-    public void Resume_KeepsEngineContextSeparateFromAskDroidTurns()
+    public void Resume_RestoresPastTurnsAndAppendsTheNextTurn()
     {
         var state = new ConversationState();
         state.BeginTurn("local turn", Array.Empty<AttachedImage>()).Status = ConversationTurnStatus.Completed;
@@ -76,16 +76,30 @@ public class ConversationStateTests
             DateTimeOffset.UtcNow,
             Environment.CurrentDirectory,
             12);
+        var previous = new ConversationTurn
+        {
+            Id = Guid.NewGuid(),
+            Question = "First engine prompt",
+            Images = Array.Empty<AttachedImage>(),
+            Answer = "Earlier answer",
+            Thinking = "Earlier thinking",
+            Status = ConversationTurnStatus.Completed,
+        };
+        previous.Log.Add("Read result: saved output");
 
-        state.Resume(session);
+        state.Resume(session, [previous]);
 
-        Assert.Empty(state.Turns);
+        Assert.Same(previous, Assert.Single(state.Turns));
+        Assert.Equal("Earlier thinking", state.Turns[0].Thinking);
+        Assert.Equal("Read result: saved output", Assert.Single(state.Turns[0].Log));
         Assert.Same(session, state.ResumedSession);
         Assert.Equal("Earlier engine session", state.Title);
 
         var next = state.BeginTurn("continue from there", Array.Empty<AttachedImage>());
-        Assert.Same(next, Assert.Single(state.Turns));
+        Assert.Equal(2, state.Turns.Count);
+        Assert.Same(next, state.Turns[1]);
         Assert.Equal("continue from there", next.Question);
+        Assert.Equal("Earlier answer", Assert.Single(state.CompletedArchiveTurns()).Answer);
     }
 
     [Fact]
@@ -100,7 +114,7 @@ public class ConversationStateTests
             DateTimeOffset.UtcNow,
             Environment.CurrentDirectory,
             5);
-        state.Resume(session);
+        state.Resume(session, Array.Empty<ConversationTurn>());
         state.NeedsSessionBreak = true;
 
         state.BeginTurn("start fresh", Array.Empty<AttachedImage>());

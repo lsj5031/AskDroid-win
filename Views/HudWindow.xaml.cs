@@ -860,10 +860,13 @@ public partial class HudWindow : Window
         SetStatus($"Loading {session.Engine.DisplayName()} session…", dim: true);
         try
         {
+            var turns = await new SessionHistory().LoadTurnsAsync(session);
             EnsureEngine();
             await _engine!.ResumeAsync(session, _settings);
             ClearConversationUi();
-            _conversation.Resume(session);
+            _conversation.Resume(session, turns);
+            if (turns.LastOrDefault() is { } latest)
+                _expandedTurns.Add(latest.Id);
             RenderTranscript();
             SetStatus($"Continuing {session.Engine.DisplayName()} session", dim: true);
         }
@@ -1089,6 +1092,9 @@ public partial class HudWindow : Window
             case EngineSignal.Activity(var turnId, var text) when turnId == _currentTurn?.Id:
                 _activityLabel = text;
                 AddActivity(text);
+                if (_currentTurn is not null &&
+                    (_currentTurn.Log.Count == 0 || _currentTurn.Log[^1] != text))
+                    _currentTurn.Log.Add(text);
                 break;
             case EngineSignal.TextDelta(var turnId, var text) when turnId == _currentTurn?.Id:
                 _pendingDeltas.Append(text);
@@ -1213,7 +1219,8 @@ public partial class HudWindow : Window
             var question = new TextBlock
             {
                 Text = turn.Question,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextTrimming = isExpanded ? TextTrimming.None : TextTrimming.CharacterEllipsis,
+                TextWrapping = isExpanded ? TextWrapping.Wrap : TextWrapping.NoWrap,
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = turn.Question,
             };
@@ -1297,6 +1304,41 @@ public partial class HudWindow : Window
                     details.Children.Add(answer);
                 }
 
+                if (!string.IsNullOrWhiteSpace(turn.Thinking) || turn.Log.Count > 0)
+                {
+                    var activity = new Expander
+                    {
+                        Header = "Activity",
+                        Margin = new Thickness(14, 4, 14, 8),
+                        FontSize = 12,
+                    };
+                    activity.SetResourceReference(Control.ForegroundProperty, "DimBrush");
+                    activity.Expanded += (_, _) =>
+                    {
+                        if (activity.Content is not null)
+                            return;
+                        var content = new StackPanel();
+                        if (!string.IsNullOrWhiteSpace(turn.Thinking))
+                            content.Children.Add(new TextBlock
+                            {
+                                Text = turn.Thinking,
+                                TextWrapping = TextWrapping.Wrap,
+                                FontStyle = FontStyles.Italic,
+                                Margin = new Thickness(4, 6, 4, 6),
+                            });
+                        if (turn.Log.Count > 0)
+                            content.Children.Add(new TextBlock
+                            {
+                                Text = string.Join("\n\n", turn.Log),
+                                TextWrapping = TextWrapping.Wrap,
+                                FontFamily = (FontFamily)FindResource("CodeFontFamily"),
+                                Margin = new Thickness(4, 6, 4, 0),
+                            });
+                        activity.Content = content;
+                    };
+                    details.Children.Add(activity);
+                }
+
                 if (!string.IsNullOrWhiteSpace(turn.Error))
                 {
                     var errorText = new TextBlock
@@ -1321,11 +1363,13 @@ public partial class HudWindow : Window
         }
 
         SessionTitleTextBlock.Text = _conversation.Title ?? "New conversation";
+        AnswerTextBlock.Visibility = _currentTurn is null && _conversation.Turns.Count > 0
+            ? Visibility.Collapsed : Visibility.Visible;
         if (_currentTurn is null)
         {
             CurrentQuestionBorder.Visibility = Visibility.Collapsed;
             var emptyText = _conversation.ResumedSession is { } session
-                ? $"**{session.Engine.DisplayName()} context loaded**\n\nEarlier engine messages remain in context. This view starts with the next AskDroid turn."
+                ? $"**{session.Engine.DisplayName()} context loaded**\n\nNo saved messages are available to display. You can continue this conversation below."
                 : "The answer streams here while the selected engine works.";
             AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "DimBrush");
             AnswerTextBlock.Document = MarkdownRenderer.Render(emptyText, null);
