@@ -354,6 +354,20 @@ public partial class HudWindow : Window
             Hide();
     }
 
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+
+        // Keep the HUD reusable by the tray and hotkey after Alt+F4 or a
+        // native close command. Application.Shutdown still closes windows
+        // regardless of cancellation, so Quit keeps its normal behavior.
+        e.Cancel = true;
+        if (_running)
+            CollapseToPill();
+        else
+            Hide();
+    }
+
     internal void ToggleFromHotkey()
     {
         if (_running)
