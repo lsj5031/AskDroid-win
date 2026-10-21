@@ -25,6 +25,9 @@ public partial class HudWindow : Window
 {
     private const int PreviewMaxDimension = 1200;
 
+    /// <summary>Answers longer than this are settled after the completion frame paints.</summary>
+    private const int DeferredSettlementLength = 16_384;
+
     private static readonly string[] ImageExtensions =
         { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp" };
 
@@ -33,6 +36,9 @@ public partial class HudWindow : Window
     private IEngineClient? _engine;
     private readonly ConversationState _conversation = new();
     private readonly HashSet<Guid> _expandedTurns = new();
+    private readonly Dictionary<Guid, TurnVisual> _turnVisuals = new();
+    private readonly Dictionary<Guid, TextBlock> _sessionBreakVisuals = new();
+    private bool _scrollToEndQueued;
     private ConversationTurn? _currentTurn;
     private bool _running;
     private bool _sessionLoading;
@@ -52,6 +58,7 @@ public partial class HudWindow : Window
     private string? _lastTokenSummary;
     private Paragraph? _streamingParagraph;
     private bool _markdownSettlementPending;
+    private int _settlementVersion;
     private int _copyFeedbackVersion;
 
     private PillWindow? _pill;
@@ -113,10 +120,9 @@ public partial class HudWindow : Window
         };
 
         AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "DimBrush");
-        AnswerTextBlock.Document = MarkdownRenderer.Render(
-            "The answer streams here while the selected engine works.",
-            null);
+        AnswerTextBlock.Document = MarkdownRenderer.Render("Answers appear here.", null);
         UpdateEngineLabel();
+        ConstrainHeightToWorkArea(SystemParameters.WorkArea.Height);
         SetStatus("Ready · Ctrl+Enter to ask", dim: true);
         TouchPresence();
     }
@@ -624,7 +630,13 @@ public partial class HudWindow : Window
             };
             _pill.SetSettled(
                 pillText,
-                autoHide: turn.Status is ConversationTurnStatus.Completed or ConversationTurnStatus.Interrupted);
+                autoHide: turn.Status is ConversationTurnStatus.Completed or ConversationTurnStatus.Interrupted,
+                tone: turn.Status switch
+                {
+                    ConversationTurnStatus.Completed => PillTone.Done,
+                    ConversationTurnStatus.Interrupted => PillTone.Interrupted,
+                    _ => PillTone.Failed,
+                });
         }
 
         EndRunAndDrainQueue();
@@ -646,7 +658,7 @@ public partial class HudWindow : Window
         SetStatus(message, dim: false, isError: true);
 
         if (_pill is { IsVisible: true })
-            _pill.SetSettled("Failed · open for details", autoHide: false);
+            _pill.SetSettled("Failed · open for details", autoHide: false, tone: PillTone.Failed);
 
         ActivityExpander.IsExpanded = false;
         RetryButton.Visibility = Visibility.Visible;
@@ -1184,187 +1196,56 @@ public partial class HudWindow : Window
         }
     }
 
+    /// <summary>
+    /// Rebuilds the transcript from cached per-turn visuals. Prior turns never
+    /// change once they settle, so only new turns are constructed; expanding a
+    /// turn toggles its details panel instead of rebuilding the whole list.
+    /// </summary>
     private void RenderTranscript()
     {
         PreviousTurnsPanel.Children.Clear();
+        var visible = new HashSet<Guid>();
+
         foreach (var turn in _conversation.Turns.Where(turn => !ReferenceEquals(turn, _currentTurn)))
         {
+            visible.Add(turn.Id);
+
             if (turn.Status == ConversationTurnStatus.SessionBreak)
             {
-                var sessionBreak = new TextBlock
+                if (!_sessionBreakVisuals.TryGetValue(turn.Id, out var sessionBreak))
                 {
-                    Text = turn.Question,
-                    Margin = new Thickness(12, 8, 12, 2),
-                    FontSize = 11,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                };
-                sessionBreak.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
+                    sessionBreak = new TextBlock
+                    {
+                        Text = turn.Question,
+                        Margin = new Thickness(12, 8, 12, 2),
+                        FontSize = 11,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    };
+                    sessionBreak.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
+                    _sessionBreakVisuals[turn.Id] = sessionBreak;
+                }
+
                 PreviousTurnsPanel.Children.Add(sessionBreak);
                 continue;
             }
 
-            var isExpanded = _expandedTurns.Contains(turn.Id);
-            var headerContent = new Grid();
-            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var chevron = new TextBlock
+            if (!_turnVisuals.TryGetValue(turn.Id, out var visual))
             {
-                Text = isExpanded ? "\uE70D" : "\uE76C",
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 10,
-                Margin = new Thickness(0, 1, 8, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var question = new TextBlock
-            {
-                Text = turn.Question,
-                TextTrimming = isExpanded ? TextTrimming.None : TextTrimming.CharacterEllipsis,
-                TextWrapping = isExpanded ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = turn.Question,
-            };
-            Grid.SetColumn(question, 1);
-            headerContent.Children.Add(chevron);
-            headerContent.Children.Add(question);
-
-            if (turn.DurationText is { } duration)
-            {
-                var durationText = new TextBlock
-                {
-                    Text = duration,
-                    Margin = new Thickness(10, 0, 0, 0),
-                    FontSize = 11,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                durationText.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
-                Grid.SetColumn(durationText, 2);
-                headerContent.Children.Add(durationText);
+                visual = CreateTurnVisual(turn);
+                _turnVisuals[turn.Id] = visual;
             }
 
-            if (turn.Status is ConversationTurnStatus.Failed or ConversationTurnStatus.Interrupted)
-            {
-                var status = turn.Status == ConversationTurnStatus.Failed ? "Failed" : "Interrupted";
-                var badgeText = new TextBlock
-                {
-                    Text = status,
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                };
-                badgeText.SetResourceReference(
-                    TextBlock.ForegroundProperty,
-                    turn.Status == ConversationTurnStatus.Failed ? "ErrorBrush" : "DimBrush");
-                var badge = new Border
-                {
-                    CornerRadius = new CornerRadius(4),
-                    Margin = new Thickness(10, 0, 0, 0),
-                    Padding = new Thickness(6, 2, 6, 2),
-                    Child = badgeText,
-                };
-                badge.SetResourceReference(
-                    Border.BackgroundProperty,
-                    turn.Status == ConversationTurnStatus.Failed ? "ErrorBackgroundBrush" : "HoverBrush");
-                Grid.SetColumn(badge, 3);
-                headerContent.Children.Add(badge);
-            }
-
-            var header = new Button
-            {
-                Content = headerContent,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(8, 6, 8, 0),
-                ToolTip = "Expand or collapse this turn",
-            };
-            header.Click += (_, _) =>
-            {
-                if (!_expandedTurns.Add(turn.Id))
-                    _expandedTurns.Remove(turn.Id);
-                RenderTranscript();
-            };
-            PreviousTurnsPanel.Children.Add(header);
-
-            if (isExpanded)
-            {
-                var details = new StackPanel();
-                if (!string.IsNullOrWhiteSpace(turn.Answer))
-                {
-                    var answer = new RichTextBox
-                    {
-                        Document = MarkdownRenderer.Render(turn.Answer, null),
-                        IsReadOnly = true,
-                        IsDocumentEnabled = false,
-                        BorderThickness = new Thickness(0),
-                        Background = Brushes.Transparent,
-                        Padding = new Thickness(14, 8, 14, 4),
-                        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    };
-                    answer.SetResourceReference(Control.ForegroundProperty, "TextBrush");
-                    answer.PreviewMouseWheel += ForwardTranscriptMouseWheel;
-                    details.Children.Add(answer);
-                }
-
-                if (!string.IsNullOrWhiteSpace(turn.Thinking) || turn.Log.Count > 0)
-                {
-                    var activity = new Expander
-                    {
-                        Header = "Activity",
-                        Margin = new Thickness(14, 4, 14, 8),
-                        FontSize = 12,
-                    };
-                    activity.SetResourceReference(Control.ForegroundProperty, "DimBrush");
-                    activity.Expanded += (_, _) =>
-                    {
-                        if (activity.Content is not null)
-                            return;
-                        var content = new StackPanel();
-                        if (!string.IsNullOrWhiteSpace(turn.Thinking))
-                            content.Children.Add(new TextBlock
-                            {
-                                Text = turn.Thinking,
-                                TextWrapping = TextWrapping.Wrap,
-                                FontStyle = FontStyles.Italic,
-                                Margin = new Thickness(4, 6, 4, 6),
-                            });
-                        if (turn.Log.Count > 0)
-                            content.Children.Add(new TextBlock
-                            {
-                                Text = string.Join("\n\n", turn.Log),
-                                TextWrapping = TextWrapping.Wrap,
-                                FontFamily = (FontFamily)FindResource("CodeFontFamily"),
-                                Margin = new Thickness(4, 6, 4, 0),
-                            });
-                        activity.Content = content;
-                    };
-                    details.Children.Add(activity);
-                }
-
-                if (!string.IsNullOrWhiteSpace(turn.Error))
-                {
-                    var errorText = new TextBlock
-                    {
-                        Text = turn.Error,
-                        TextWrapping = TextWrapping.Wrap,
-                    };
-                    errorText.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
-                    var errorBorder = new Border
-                    {
-                        Margin = new Thickness(14, 4, 14, 8),
-                        Padding = new Thickness(9, 7, 9, 7),
-                        CornerRadius = new CornerRadius(6),
-                        ToolTip = turn.Error,
-                        Child = errorText,
-                    };
-                    errorBorder.SetResourceReference(Border.BackgroundProperty, "ErrorBackgroundBrush");
-                    details.Children.Add(errorBorder);
-                }
-                PreviousTurnsPanel.Children.Add(details);
-            }
+            PreviousTurnsPanel.Children.Add(visual.Header);
+            ApplyTurnExpansion(visual, turn);
         }
 
+        foreach (var stale in _turnVisuals.Keys.Where(id => !visible.Contains(id)).ToArray())
+            _turnVisuals.Remove(stale);
+        foreach (var stale in _sessionBreakVisuals.Keys.Where(id => !visible.Contains(id)).ToArray())
+            _sessionBreakVisuals.Remove(stale);
+
         SessionTitleTextBlock.Text = _conversation.Title ?? "New conversation";
+        SessionTitleTextBlock.ToolTip = SessionTitleTextBlock.Text;
         AnswerTextBlock.Visibility = _currentTurn is null && _conversation.Turns.Count > 0
             ? Visibility.Collapsed : Visibility.Visible;
         if (_currentTurn is null)
@@ -1372,9 +1253,209 @@ public partial class HudWindow : Window
             CurrentQuestionBorder.Visibility = Visibility.Collapsed;
             var emptyText = _conversation.ResumedSession is { } session
                 ? $"**{session.Engine.DisplayName()} context loaded**\n\nNo saved messages are available to display. You can continue this conversation below."
-                : "The answer streams here while the selected engine works.";
+                : "Answers appear here.";
             AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "DimBrush");
             AnswerTextBlock.Document = MarkdownRenderer.Render(emptyText, null);
+        }
+    }
+
+    private TurnVisual CreateTurnVisual(ConversationTurn turn)
+    {
+        var headerContent = new Grid();
+        headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var chevron = new TextBlock
+        {
+            Text = "\uE76C",
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 10,
+            Margin = new Thickness(0, 1, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var question = new TextBlock
+        {
+            Text = turn.Question,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = turn.Question,
+        };
+        Grid.SetColumn(question, 1);
+        headerContent.Children.Add(chevron);
+        headerContent.Children.Add(question);
+
+        if (turn.DurationText is { } duration)
+        {
+            var durationText = new TextBlock
+            {
+                Text = duration,
+                Margin = new Thickness(10, 0, 0, 0),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            durationText.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
+            Grid.SetColumn(durationText, 2);
+            headerContent.Children.Add(durationText);
+        }
+
+        if (turn.Status is ConversationTurnStatus.Failed or ConversationTurnStatus.Interrupted)
+        {
+            var status = turn.Status == ConversationTurnStatus.Failed ? "Failed" : "Interrupted";
+            var badgeText = new TextBlock
+            {
+                Text = status,
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+            };
+            badgeText.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                turn.Status == ConversationTurnStatus.Failed ? "ErrorBrush" : "DimBrush");
+            var badge = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(10, 0, 0, 0),
+                Padding = new Thickness(6, 2, 6, 2),
+                Child = badgeText,
+            };
+            badge.SetResourceReference(
+                Border.BackgroundProperty,
+                turn.Status == ConversationTurnStatus.Failed ? "ErrorBackgroundBrush" : "HoverBrush");
+            Grid.SetColumn(badge, 3);
+            headerContent.Children.Add(badge);
+        }
+
+        var header = new Button
+        {
+            Content = headerContent,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(8, 6, 8, 0),
+            ToolTip = "Expand or collapse this turn",
+        };
+        var visual = new TurnVisual
+        {
+            Header = header,
+            Chevron = chevron,
+            Question = question,
+            Details = new StackPanel { Visibility = Visibility.Collapsed },
+        };
+        header.Click += (_, _) =>
+        {
+            if (!_expandedTurns.Add(turn.Id))
+                _expandedTurns.Remove(turn.Id);
+            ApplyTurnExpansion(visual, turn);
+        };
+        return visual;
+    }
+
+    private void ApplyTurnExpansion(TurnVisual visual, ConversationTurn turn)
+    {
+        var expanded = _expandedTurns.Contains(turn.Id);
+        visual.Chevron.Text = expanded ? "\uE70D" : "\uE76C";
+        visual.Question.TextTrimming = expanded ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        visual.Question.TextWrapping = expanded ? TextWrapping.Wrap : TextWrapping.NoWrap;
+
+        if (!expanded)
+        {
+            PreviousTurnsPanel.Children.Remove(visual.Details);
+            visual.Details.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (!visual.DetailsBuilt)
+        {
+            BuildTurnDetails(visual, turn);
+            visual.DetailsBuilt = true;
+        }
+
+        if (!PreviousTurnsPanel.Children.Contains(visual.Details))
+        {
+            var index = PreviousTurnsPanel.Children.IndexOf(visual.Header);
+            if (index >= 0)
+                PreviousTurnsPanel.Children.Insert(index + 1, visual.Details);
+            else
+                PreviousTurnsPanel.Children.Add(visual.Details);
+        }
+
+        visual.Details.Visibility = Visibility.Visible;
+    }
+
+    private void BuildTurnDetails(TurnVisual visual, ConversationTurn turn)
+    {
+        var details = visual.Details;
+        if (!string.IsNullOrWhiteSpace(turn.Answer))
+        {
+            var answer = new RichTextBox
+            {
+                Document = MarkdownRenderer.Render(turn.Answer, null),
+                IsReadOnly = true,
+                IsDocumentEnabled = false,
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Padding = new Thickness(14, 8, 14, 4),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            };
+            answer.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+            answer.PreviewMouseWheel += ForwardTranscriptMouseWheel;
+            details.Children.Add(answer);
+        }
+
+        if (!string.IsNullOrWhiteSpace(turn.Thinking) || turn.Log.Count > 0)
+        {
+            var activity = new Expander
+            {
+                Header = "Activity",
+                Margin = new Thickness(14, 4, 14, 8),
+                FontSize = 12,
+            };
+            activity.SetResourceReference(Control.ForegroundProperty, "DimBrush");
+            activity.Expanded += (_, _) =>
+            {
+                if (activity.Content is not null)
+                    return;
+                var content = new StackPanel();
+                if (!string.IsNullOrWhiteSpace(turn.Thinking))
+                    content.Children.Add(new TextBlock
+                    {
+                        Text = turn.Thinking,
+                        TextWrapping = TextWrapping.Wrap,
+                        FontStyle = FontStyles.Italic,
+                        Margin = new Thickness(4, 6, 4, 6),
+                    });
+                if (turn.Log.Count > 0)
+                    content.Children.Add(new TextBlock
+                    {
+                        Text = string.Join("\n\n", turn.Log),
+                        TextWrapping = TextWrapping.Wrap,
+                        FontFamily = (FontFamily)FindResource("CodeFontFamily"),
+                        Margin = new Thickness(4, 6, 4, 0),
+                    });
+                activity.Content = content;
+            };
+            details.Children.Add(activity);
+        }
+
+        if (!string.IsNullOrWhiteSpace(turn.Error))
+        {
+            var errorText = new TextBlock
+            {
+                Text = turn.Error,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            errorText.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
+            var errorBorder = new Border
+            {
+                Margin = new Thickness(14, 4, 14, 8),
+                Padding = new Thickness(9, 7, 9, 7),
+                CornerRadius = new CornerRadius(6),
+                ToolTip = turn.Error,
+                Child = errorText,
+            };
+            errorBorder.SetResourceReference(Border.BackgroundProperty, "ErrorBackgroundBrush");
+            details.Children.Add(errorBorder);
         }
     }
 
@@ -1467,7 +1548,10 @@ public partial class HudWindow : Window
     private void ClearConversationUi()
     {
         _conversation.Clear();
+        _settlementVersion++;
         _expandedTurns.Clear();
+        _turnVisuals.Clear();
+        _sessionBreakVisuals.Clear();
         _currentTurn = null;
         _currentPrompt = string.Empty;
         _answerBuilder.Clear();
@@ -1553,14 +1637,40 @@ public partial class HudWindow : Window
             StatusBorder.SetResourceReference(Border.BackgroundProperty, "ErrorBackgroundBrush");
         else
             StatusBorder.Background = Brushes.Transparent;
-        StatusBorder.ToolTip = isError ? text : null;
-        StatusTextBlock.ToolTip = isError ? text : null;
+        // The status column is the first to shrink when post-run actions appear, so
+        // the full text must always be recoverable on hover.
+        StatusBorder.ToolTip = text;
+        StatusTextBlock.ToolTip = text;
+    }
+
+    /// <summary>
+    /// True when the reader has not scrolled away from the newest text. Uses the
+    /// last layout pass; a flush that lands mid-frame is corrected by the next one.
+    /// </summary>
+    private bool TranscriptAtBottom() =>
+        TranscriptScrollViewer.ScrollableHeight - TranscriptScrollViewer.VerticalOffset <= 3;
+
+    /// <summary>
+    /// Coalesces auto-scroll into one dispatcher turn. Forcing UpdateLayout per
+    /// text delta made streaming cost grow with the answer length; this lets the
+    /// normal render pass lay out once and then pins the scroll to the new end.
+    /// </summary>
+    private void RequestScrollToBottom()
+    {
+        if (_scrollToEndQueued)
+            return;
+
+        _scrollToEndQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _scrollToEndQueued = false;
+            TranscriptScrollViewer.ScrollToEnd();
+        }));
     }
 
     private void AppendAnswerText(string text, bool dim)
     {
-        var wasAtBottom = TranscriptScrollViewer.ScrollableHeight -
-            TranscriptScrollViewer.VerticalOffset <= 3;
+        var wasAtBottom = TranscriptAtBottom();
         _answerBuilder.Append(text);
         if (_currentTurn is not null)
             _currentTurn.Answer += text;
@@ -1574,10 +1684,7 @@ public partial class HudWindow : Window
             brushKey);
 
         if (wasAtBottom)
-        {
-            TranscriptScrollViewer.UpdateLayout();
-            TranscriptScrollViewer.ScrollToEnd();
-        }
+            RequestScrollToBottom();
     }
 
     internal static void AppendStreamingRun(
@@ -1602,6 +1709,8 @@ public partial class HudWindow : Window
 
     private Paragraph BeginStreamingDocument()
     {
+        // A deferred settle from the previous turn must not paint into this one.
+        _settlementVersion++;
         _markdownSettlementPending = false;
         AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "TextBrush");
         var paragraph = new Paragraph
@@ -1626,17 +1735,42 @@ public partial class HudWindow : Window
             return;
         }
 
-        var wasAtBottom = TranscriptScrollViewer.ScrollableHeight -
-            TranscriptScrollViewer.VerticalOffset <= 3;
         _markdownSettlementPending = false;
         _streamingParagraph = null;
+
+        var version = ++_settlementVersion;
+        if (markdown.Length > DeferredSettlementLength)
+        {
+            // A very long answer costs tens of milliseconds to parse and lay out.
+            // Let the completion state (status, Copy, Open file) paint first, then
+            // swap the formatted document in one deferred pass.
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (version != _settlementVersion)
+                    return;
+                if (!AnswerTextBlock.Selection.IsEmpty)
+                {
+                    // The reader started selecting while the swap was pending; settle
+                    // once the selection clears instead of yanking the document away.
+                    _markdownSettlementPending = true;
+                    return;
+                }
+
+                ApplySettledDocument(markdown);
+            }));
+            return;
+        }
+
+        ApplySettledDocument(markdown);
+    }
+
+    private void ApplySettledDocument(string markdown)
+    {
+        var wasAtBottom = TranscriptAtBottom();
         AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "TextBrush");
         AnswerTextBlock.Document = MarkdownRenderer.Render(markdown, null);
         if (wasAtBottom)
-        {
-            TranscriptScrollViewer.UpdateLayout();
-            TranscriptScrollViewer.ScrollToEnd();
-        }
+            RequestScrollToBottom();
     }
 
     private void ShowCurrentTurnError(string? message)
@@ -1684,6 +1818,11 @@ public partial class HudWindow : Window
             !GetMonitorInfo(monitor, ref info) || !GetWindowRect(handle, out var windowRect))
             return;
 
+        // Keep the whole HUD inside the monitor's work area on short displays or
+        // high display scaling; the answer region shrinks before the status bar does.
+        ConstrainHeightToWorkArea(
+            (info.Work.Bottom - info.Work.Top) * 96.0 / Math.Max(GetDpiForWindow(handle), 96u));
+
         var placement = PlacementStore.Load();
         var restorePlacement = placement is { Version: PlacementStore.CurrentVersion } &&
             Contains(info.Work, placement.X + 20, placement.Y + 20);
@@ -1707,6 +1846,11 @@ public partial class HudWindow : Window
             : CenteredLeft(info.Work, windowRect);
         y = Math.Clamp(y, info.Work.Top, Math.Max(info.Work.Top, info.Work.Bottom - minimumVisibleHeight));
         MoveWindowToPixels(handle, x, y);
+    }
+
+    private void ConstrainHeightToWorkArea(double workAreaHeight)
+    {
+        MaxHeight = Math.Max(320, workAreaHeight - 16);
     }
 
     private void SavePlacement()
@@ -1846,4 +1990,14 @@ public partial class HudWindow : Window
     }
 
     private sealed record Placement(int X, int Y, int Version);
+
+    /// <summary>Header and lazily built details for one transcript turn.</summary>
+    private sealed class TurnVisual
+    {
+        public required Button Header { get; init; }
+        public required TextBlock Chevron { get; init; }
+        public required TextBlock Question { get; init; }
+        public required StackPanel Details { get; init; }
+        public bool DetailsBuilt { get; set; }
+    }
 }

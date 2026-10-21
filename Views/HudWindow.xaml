@@ -45,6 +45,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="SessionTitleTextBlock"
                            Text="New conversation"
@@ -52,8 +53,17 @@
                            FontSize="14"
                            FontWeight="SemiBold"
                            TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="EngineTextBlock"
+                <!-- Context usage lives beside the title so the status bar keeps room
+                     for completion metrics and the post-run actions. -->
+                <TextBlock x:Name="ContextTextBlock"
                            Grid.Column="1"
+                           Margin="8,0,8,0"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource DimBrush}"
+                           FontSize="11"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="EngineTextBlock"
+                           Grid.Column="2"
                            Margin="0,0,3,0"
                            Foreground="{DynamicResource DimBrush}"
                            FontSize="11"
@@ -276,7 +286,6 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Border x:Name="StatusBorder"
                         Grid.Column="0"
@@ -297,28 +306,25 @@
                             Foreground="{DynamicResource StatusBrush}"
                             FontFamily="{StaticResource UiFontFamily}"
                             FontSize="12"
+                            MaxHeight="32"
+                            TextWrapping="Wrap"
                             TextTrimming="CharacterEllipsis"
                             AutomationProperties.LiveSetting="Polite"
                             Typography.NumeralAlignment="Tabular" />
                     </DockPanel>
                 </Border>
-                <TextBlock x:Name="ContextTextBlock"
-                           Grid.Column="1"
-                           Margin="8,0,0,0"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource DimBrush}"
-                           FontSize="11" />
                 <Button
                     x:Name="CopyButton"
-                    Grid.Column="2"
+                    Grid.Column="1"
                     MinWidth="64"
                     MinHeight="34"
                     Margin="8,0,0,0"
                     Content="Copy"
+                    ToolTip="Copy the answer"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="OpenFileButton"
-                    Grid.Column="3"
+                    Grid.Column="2"
                     MinWidth="96"
                     MinHeight="34"
                     Margin="8,0,0,0"
@@ -326,7 +332,7 @@
                     Visibility="Collapsed" />
                 <Button
                     x:Name="RetryButton"
-                    Grid.Column="4"
+                    Grid.Column="3"
                     MinWidth="70"
                     MinHeight="34"
                     Margin="8,0,0,0"
@@ -334,7 +340,7 @@
                     Visibility="Collapsed" />
                 <Button
                     x:Name="HistoryButton"
-                    Grid.Column="5"
+                    Grid.Column="4"
                     Width="44"
                     MinHeight="34"
                     Margin="8,0,0,0"
@@ -345,7 +351,7 @@
                 </Button>
                 <Button
                     x:Name="NewButton"
-                    Grid.Column="6"
+                    Grid.Column="5"
                     MinWidth="58"
                     MinHeight="34"
                     Margin="8,0,0,0"
@@ -353,7 +359,7 @@
                     ToolTip="Start a new conversation" />
                 <Button
                     x:Name="CancelButton"
-                    Grid.Column="7"
+                    Grid.Column="6"
                     MinWidth="76"
                     MinHeight="34"
                     Margin="8,0,0,0"
@@ -363,7 +369,7 @@
                     AutomationProperties.Name="Cancel the running turn" />
                 <Button
                     x:Name="GearButton"
-                    Grid.Column="8"
+                    Grid.Column="7"
                     Margin="8,0,0,0"
                     MinWidth="44"
                     MinHeight="34"

@@ -1,10 +1,21 @@
 using System;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace AskDroid.Views;
+
+/// <summary>Visual severity of the collapsed-run pill.</summary>
+public enum PillTone
+{
+    Running,
+    Done,
+    Interrupted,
+    Failed,
+}
 
 public partial class PillWindow : Window
 {
@@ -76,17 +87,34 @@ public partial class PillWindow : Window
     {
         _hideTimer.Stop();
         _autoHideWhenSettled = false;
+        ApplyTone(PillTone.Running);
         PillText.Text = text;
         StartPulse();
     }
 
-    public void SetSettled(string text, bool autoHide)
+    public void SetSettled(string text, bool autoHide, PillTone tone = PillTone.Done)
     {
         StopPulse();
+        ApplyTone(tone);
         PillText.Text = text;
         _hideTimer.Stop();
         _autoHideWhenSettled = autoHide;
         RestartHideCountdown();
+    }
+
+    private void ApplyTone(PillTone tone)
+    {
+        var dotBrush = tone switch
+        {
+            PillTone.Failed => "ErrorBrush",
+            PillTone.Interrupted => "AskBrush",
+            PillTone.Done => "DimBrush",
+            _ => "StatusDotBrush",
+        };
+        PillDot.SetResourceReference(Shape.FillProperty, dotBrush);
+        PillText.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            tone == PillTone.Failed ? "ErrorBrush" : "TextBrush");
     }
 
     private void RestartHideCountdown()

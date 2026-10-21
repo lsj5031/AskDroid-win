@@ -174,6 +174,31 @@ public sealed class SessionHistoryTests : TempDirFixture
     }
 
     [Fact]
+    public void ListItem_ExplainsWhyAnUnavailableSessionCannotBeOpened()
+    {
+        var sessionFile = Path.Combine(Folder, "session.jsonl");
+        File.WriteAllText(sessionFile, "{}");
+        var session = new SessionSummary(
+            EngineKind.Pi,
+            sessionFile,
+            "Unavailable session",
+            "First prompt",
+            DateTimeOffset.Now,
+            Folder,
+            3);
+
+        var available = new SessionHistoryWindow.SessionListItem(session, Folder);
+        var missing = new SessionHistoryWindow.SessionListItem(
+            session with { WorkingDirectory = Path.Combine(Folder, "deleted-workspace") },
+            Folder);
+
+        Assert.True(available.IsAvailable);
+        Assert.Equal(string.Empty, available.AvailabilityLine);
+        Assert.False(missing.IsAvailable);
+        Assert.Equal("Workspace no longer available", missing.AvailabilityLine);
+    }
+
+    [Fact]
     public void ActivityFormatting_UsesLocalCalendarBoundaries()
     {
         var localDate = new DateTime(2026, 9, 22, 13, 0, 0, DateTimeKind.Unspecified);

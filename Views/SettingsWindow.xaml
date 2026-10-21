@@ -25,13 +25,13 @@
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Margin" Value="0,0,0,6" />
         </Style>
         <Style x:Key="FieldLabel" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource DimBrush}" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Margin" Value="0,0,0,3" />
         </Style>
     </Window.Resources>
 
@@ -47,7 +47,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Border x:Name="TitleBar" Padding="20,14,12,10" Background="Transparent"
+            <Border x:Name="TitleBar" Padding="20,12,12,8" Background="Transparent"
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid>
                     <TextBlock Text="Settings" Foreground="{DynamicResource TextBrush}"
@@ -58,7 +58,7 @@
                 </Grid>
             </Border>
 
-            <ScrollViewer Grid.Row="1" Margin="20,0,12,0" Padding="0,4,8,8"
+            <ScrollViewer Grid.Row="1" Margin="20,0,12,0" Padding="0,2,8,6"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           PanningMode="VerticalOnly">
                 <StackPanel>
@@ -79,7 +79,7 @@
                                FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
                                AutomationProperties.LiveSetting="Assertive" />
 
-                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,18,0,16" />
+                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,12,0,10" />
 
                     <TextBlock Text="Engine" Style="{StaticResource SectionHeading}" />
                     <ComboBox x:Name="EngineBox" Margin="0,0,0,12"
@@ -88,20 +88,32 @@
                         <ComboBoxItem Content="Droid" Tag="droid" />
                     </ComboBox>
 
-                    <TextBlock Text="Model (blank = selected engine default)" Style="{StaticResource FieldLabel}" />
-                    <TextBox x:Name="ModelBox" Margin="0,0,0,12" />
-
-                    <TextBlock Text="Reasoning effort" Style="{StaticResource FieldLabel}" />
-                    <ComboBox x:Name="ReasoningBox" Margin="0,0,0,12">
-                        <ComboBoxItem Content="Engine default" Tag="" />
-                        <ComboBoxItem Content="Off" Tag="off" />
-                        <ComboBoxItem Content="Minimal" Tag="minimal" />
-                        <ComboBoxItem Content="Low" Tag="low" />
-                        <ComboBoxItem Content="Medium" Tag="medium" />
-                        <ComboBoxItem Content="High" Tag="high" />
-                        <ComboBoxItem Content="X-High" Tag="xhigh" />
-                        <ComboBoxItem Content="Max" Tag="max" />
-                    </ComboBox>
+                    <!-- Model and reasoning share one row so the Behaviour section
+                         stays above the fold on a 760 DIP window. -->
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Model (blank = engine default)" Style="{StaticResource FieldLabel}" />
+                            <TextBox x:Name="ModelBox" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Reasoning effort" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="ReasoningBox">
+                                <ComboBoxItem Content="Engine default" Tag="" />
+                                <ComboBoxItem Content="Off" Tag="off" />
+                                <ComboBoxItem Content="Minimal" Tag="minimal" />
+                                <ComboBoxItem Content="Low" Tag="low" />
+                                <ComboBoxItem Content="Medium" Tag="medium" />
+                                <ComboBoxItem Content="High" Tag="high" />
+                                <ComboBoxItem Content="X-High" Tag="xhigh" />
+                                <ComboBoxItem Content="Max" Tag="max" />
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
 
                     <TextBlock x:Name="AutonomyLabel"
                         Text="Autonomy (off = read-only; high can edit files and run commands)"
@@ -114,13 +126,20 @@
                         <ComboBoxItem Content="High" Tag="high" />
                     </ComboBox>
 
-                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,18,0,16" />
+                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,10,0,10" />
+
+                    <!-- Behaviour sits before Paths: these toggles are used far more often
+                         than the path fields and must stay above the fold. -->
+                    <TextBlock Text="Behaviour" Style="{StaticResource SectionHeading}" />
+                    <CheckBox x:Name="ShieldBox" Content="Shield from screen captures" Margin="0,0,0,2" />
+                    <CheckBox x:Name="TopmostBox" Content="Always on top" Margin="0,0,0,2" />
+                    <CheckBox x:Name="LaunchAtLoginBox" Content="Launch at login (starts hidden until the hotkey)" Margin="0,0,0,8" />
 
                     <TextBlock Text="Paths" Style="{StaticResource SectionHeading}" />
                     <StackPanel x:Name="PiPathPanel">
                         <TextBlock Text="Pi binary (blank = search PATH, npm and mise shims)"
                                    Style="{StaticResource FieldLabel}" />
-                        <Grid Margin="0,0,0,12">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -132,7 +151,7 @@
                     <StackPanel x:Name="DroidPathPanel">
                         <TextBlock Text="Droid binary (blank = search PATH and local shims)"
                                    Style="{StaticResource FieldLabel}" />
-                        <Grid Margin="0,0,0,12">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -144,7 +163,7 @@
 
                     <TextBlock Text="Working directory (blank = %APPDATA%\AskDroid\workspace)"
                                Style="{StaticResource FieldLabel}" />
-                    <Grid Margin="0,0,0,12">
+                    <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -164,12 +183,6 @@
                         <Button x:Name="BrowseArchiveButton" Grid.Column="1" Margin="8,0,0,0" Content="Browse..." />
                     </Grid>
 
-                    <Border Height="1" Background="{DynamicResource FieldBorderBrush}" Margin="0,18,0,16" />
-
-                    <TextBlock Text="Behaviour" Style="{StaticResource SectionHeading}" />
-                    <CheckBox x:Name="ShieldBox" Content="Shield from screen captures" Margin="0,0,0,10" />
-                    <CheckBox x:Name="TopmostBox" Content="Always on top" Margin="0,0,0,10" />
-                    <CheckBox x:Name="LaunchAtLoginBox" Content="Launch at login (starts hidden until the hotkey)" />
                 </StackPanel>
             </ScrollViewer>
 

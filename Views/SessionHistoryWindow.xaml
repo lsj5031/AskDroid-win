@@ -45,9 +45,8 @@
                                 <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SelectionBrush}" />
                                 <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.48" />
-                            </Trigger>
+                            <!-- Unavailable rows keep full opacity; the reason line and
+                                 a dimmed title carry the state without hiding the text. -->
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -114,21 +113,29 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Title}"
+                                        <TextBlock x:Name="TitleText" Text="{Binding Title}"
                                                    Foreground="{DynamicResource TextBrush}"
                                                    FontSize="13" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" />
                                         <TextBlock Text="{Binding SummaryLine}" Margin="0,4,0,0"
-                                                   Foreground="{DynamicResource DimBrush}"
+                                                   Foreground="{DynamicResource RowSecondaryBrush}"
                                                    FontSize="11" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Text="{Binding WorkspaceLine}" Margin="0,3,0,0"
-                                                   Foreground="{DynamicResource DimBrush}"
-                                                   FontSize="10" TextTrimming="CharacterEllipsis" />
+                                                   Foreground="{DynamicResource RowSecondaryBrush}"
+                                                   FontSize="11" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding AvailabilityLine}" Margin="0,3,0,0"
+                                                   Foreground="{DynamicResource ErrorBrush}"
+                                                   FontSize="11" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="1" Text="{Binding ActivityLabel}"
                                                Margin="14,1,0,0" VerticalAlignment="Top"
-                                               Foreground="{DynamicResource DimBrush}" FontSize="10" />
+                                               Foreground="{DynamicResource RowSecondaryBrush}" FontSize="11" />
                                 </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                                        <Setter TargetName="TitleText" Property="Foreground" Value="{DynamicResource DimBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -144,9 +151,14 @@
                                    Foreground="{DynamicResource DimBrush}" FontSize="12"
                                    TextWrapping="Wrap"
                                    AutomationProperties.LiveSetting="Polite" />
-                        <Button x:Name="RetryLoadButton" Content="Try again"
-                                Margin="0,12,0,0" HorizontalAlignment="Center"
-                                Visibility="Collapsed" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button x:Name="RetryLoadButton" Content="Try again"
+                                    Margin="0,12,0,0"
+                                    Visibility="Collapsed" />
+                            <Button x:Name="ShowAllWorkspacesButton" Content="Search other workspaces"
+                                    Margin="0,12,0,0"
+                                    Visibility="Collapsed" />
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Border>

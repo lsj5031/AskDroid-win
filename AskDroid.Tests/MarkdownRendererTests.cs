@@ -11,6 +11,17 @@ namespace AskDroid.Tests;
 public class MarkdownRendererTests
 {
     [Fact]
+    public void Render_PlainProseSkipsInlineParsingAndKeepsOneRun()
+    {
+        var document = MarkdownRenderer.Render("Plain prose without any inline markers.", null);
+
+        var paragraph = Assert.IsType<Paragraph>(Assert.Single(document.Blocks));
+        var run = Assert.IsType<Run>(paragraph.Inlines.FirstInline);
+        Assert.Equal("Plain prose without any inline markers.", run.Text);
+        Assert.IsType<LineBreak>(paragraph.Inlines.LastInline);
+    }
+
+    [Fact]
     public void Render_ConsecutiveOrderedItemsShareOneNumberedList()
     {
         var codeFont = new FontFamily("Test Code Font");

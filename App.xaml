@@ -24,7 +24,8 @@
         <SolidColorBrush x:Key="IconStrokeBrush" Color="#FF1B2635" />
         <SolidColorBrush x:Key="IconFillBrush" Color="#FFF2F5F7" />
         <SolidColorBrush x:Key="StatusDotBrush" Color="#FF2E7D4F" />
-        <SolidColorBrush x:Key="ErrorBrush" Color="#FFC9363E" />
+        <SolidColorBrush x:Key="ErrorBrush" Color="#FFB4232B" />
+        <SolidColorBrush x:Key="RowSecondaryBrush" Color="#FF4C5A6E" />
         <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#18C9363E" />
         <SolidColorBrush x:Key="OverlayBrush" Color="#990F1720" />
         <SolidColorBrush x:Key="HoverBorderBrush" Color="#3D0F1720" />
@@ -55,7 +56,8 @@
             <SolidColorBrush x:Key="IconStrokeBrush" Color="#FF1B2635" />
             <SolidColorBrush x:Key="IconFillBrush" Color="#FFF2F5F7" />
             <SolidColorBrush x:Key="StatusDotBrush" Color="#FF2E7D4F" />
-            <SolidColorBrush x:Key="ErrorBrush" Color="#FFC9363E" />
+            <SolidColorBrush x:Key="ErrorBrush" Color="#FFB4232B" />
+            <SolidColorBrush x:Key="RowSecondaryBrush" Color="#FF4C5A6E" />
             <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#18C9363E" />
             <SolidColorBrush x:Key="OverlayBrush" Color="#990F1720" />
             <SolidColorBrush x:Key="HoverBorderBrush" Color="#3D0F1720" />
@@ -84,6 +86,7 @@
             <SolidColorBrush x:Key="IconFillBrush" Color="#FF222426" />
             <SolidColorBrush x:Key="StatusDotBrush" Color="#FF75BE8B" />
             <SolidColorBrush x:Key="ErrorBrush" Color="#FFFF817A" />
+            <SolidColorBrush x:Key="RowSecondaryBrush" Color="#FFAFB3B5" />
             <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#2EFF817A" />
             <SolidColorBrush x:Key="OverlayBrush" Color="#B3000000" />
             <SolidColorBrush x:Key="HoverBorderBrush" Color="#FF697177" />
@@ -434,12 +437,16 @@
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
+            <!-- WCAG 2.5.8: the whole row, not just the glyph, is the target. -->
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="0,2" />
         </Style>
 
         <!-- Thin slate scrollbar themed from the palette; vertical-only surfaces use it.
              Track relies on the PART_Track contract: ScrollBar wires value/range itself. -->
         <Style TargetType="ScrollBar">
-            <Setter Property="Width" Value="8" />
+            <Setter Property="Width" Value="12" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -456,7 +463,17 @@
                                     <Thumb Focusable="False">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Border Background="{DynamicResource ScrollThumbBrush}" CornerRadius="4" />
+                                                <Border x:Name="ThumbBorder"
+                                                        Background="{DynamicResource ScrollThumbBrush}"
+                                                        CornerRadius="5" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource HoverBorderBrush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>

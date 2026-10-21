@@ -574,6 +574,14 @@ internal static partial class MarkdownRenderer
         Brush? brush,
         FontFamily? codeFontFamily)
     {
+        // Fast path: the inline grammar only matches on '*' or '`', so prose
+        // without them needs no regex pass at all.
+        if (text.IndexOf('*') < 0 && text.IndexOf('`') < 0)
+        {
+            inlines.Add(CreateRun(text, brush));
+            return;
+        }
+
         var position = 0;
         foreach (Match match in InlinePattern.Matches(text))
         {

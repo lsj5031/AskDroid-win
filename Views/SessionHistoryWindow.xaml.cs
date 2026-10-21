@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using AskDroid.Services;
@@ -42,6 +43,11 @@ public partial class SessionHistoryWindow : Window
         ContinueButton.Click += (_, _) => ContinueSelection();
         RefreshButton.Click += async (_, _) => await ReloadAsync();
         RetryLoadButton.Click += async (_, _) => await ReloadAsync();
+        ShowAllWorkspacesButton.Click += async (_, _) =>
+        {
+            AllWorkspacesCheckBox.IsChecked = true;
+            await ReloadAsync();
+        };
         AllWorkspacesCheckBox.Click += async (_, _) => await ReloadAsync();
         SessionsList.SelectionChanged += (_, _) => UpdateSelection();
         SessionsList.MouseDoubleClick += (_, _) => ContinueSelection();
@@ -73,7 +79,11 @@ public partial class SessionHistoryWindow : Window
             if (sessions.Count == 0)
             {
                 var scope = AllWorkspacesCheckBox.IsChecked == true ? "any workspace" : "this workspace";
-                ShowState($"No saved { _engine.DisplayName() } sessions in {scope}.", "\uE81C", retry: false);
+                ShowState(
+                    $"No saved { _engine.DisplayName() } sessions in {scope}.",
+                    "\uE81C",
+                    retry: false,
+                    offerAllWorkspaces: AllWorkspacesCheckBox.IsChecked != true);
             }
             else
             {
@@ -100,11 +110,12 @@ public partial class SessionHistoryWindow : Window
         }
     }
 
-    private void ShowState(string text, string glyph, bool retry)
+    private void ShowState(string text, string glyph, bool retry, bool offerAllWorkspaces = false)
     {
         StateTextBlock.Text = text;
         StateGlyph.Text = glyph;
         RetryLoadButton.Visibility = retry ? Visibility.Visible : Visibility.Collapsed;
+        ShowAllWorkspacesButton.Visibility = offerAllWorkspaces ? Visibility.Visible : Visibility.Collapsed;
         StatePanel.Visibility = Visibility.Visible;
     }
 
@@ -118,11 +129,21 @@ public partial class SessionHistoryWindow : Window
         }
 
         ContinueButton.IsEnabled = item.IsAvailable;
+        var folder = FolderName(item.Session.WorkingDirectory);
         SelectionDetailTextBlock.Text = item.IsAvailable
             ? item.Session.IsInWorkspace(_workspace)
-                ? $"Continue in {item.Session.WorkingDirectory}"
-                : $"Switch context to {item.Session.WorkingDirectory}"
+                ? $"Continue in {folder}"
+                : $"Switch context to {folder}"
             : "Session workspace is no longer available";
+        // The leaf folder stays readable in the footer; the full path is on hover.
+        SelectionDetailTextBlock.ToolTip = item.Session.WorkingDirectory;
+    }
+
+    private static string FolderName(string path)
+    {
+        var trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var name = Path.GetFileName(trimmed);
+        return string.IsNullOrEmpty(name) ? trimmed : name;
     }
 
     private void ContinueSelection()
@@ -176,6 +197,9 @@ public partial class SessionHistoryWindow : Window
             WorkspaceLine = session.IsInWorkspace(workspace)
                 ? "This workspace"
                 : session.WorkingDirectory;
+            AvailabilityLine = session.IsAvailable
+                ? string.Empty
+                : "Workspace no longer available";
         }
 
         public SessionSummary Session { get; }
@@ -183,6 +207,7 @@ public partial class SessionHistoryWindow : Window
         public string SummaryLine { get; }
         public string WorkspaceLine { get; }
         public string ActivityLabel { get; }
+        public string AvailabilityLine { get; }
         public bool IsAvailable { get; }
     }
 
