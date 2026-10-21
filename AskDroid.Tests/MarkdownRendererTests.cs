@@ -303,6 +303,16 @@ public class MarkdownRendererTests
         Assert.Equal("quoted\nnested\n\n\n```\n> keep this\n>\n```\nafter", result);
     }
 
+    [Fact]
+    public void StripQuoteMarkers_KeepsCodeNestedInsideABlockquote()
+    {
+        const string markdown = "> ```\n> > keep this\n> ```";
+
+        var result = MarkdownRenderer.StripQuoteMarkers(markdown);
+
+        Assert.Equal("```\n> keep this\n```", result);
+    }
+
     private static void AssertList(Block block, TextMarkerStyle markerStyle, int itemCount)
     {
         var list = Assert.IsType<DocumentList>(block);

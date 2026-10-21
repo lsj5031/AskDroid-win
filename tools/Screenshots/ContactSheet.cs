@@ -122,7 +122,12 @@ internal static class ContactSheet
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.UriSource = new Uri(Path.Combine(directory, result.PngPath), UriKind.Absolute);
             if (result.Width > ImageWidth)
-                image.DecodePixelWidth = (int)ImageWidth;
+            {
+                // DecodePixelWidth is physical pixels: a 150% capture carries
+                // that many more pixels per DIP than a 96 DPI one.
+                var pixelsPerDip = result.PixelWidth / result.Width;
+                image.DecodePixelWidth = Math.Max(1, (int)Math.Round(ImageWidth * pixelsPerDip));
+            }
             image.EndInit();
             image.Freeze();
             return image;

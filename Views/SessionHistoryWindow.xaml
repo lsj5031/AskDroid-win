@@ -123,9 +123,10 @@
                                         <TextBlock Text="{Binding WorkspaceLine}" Margin="0,3,0,0"
                                                    Foreground="{DynamicResource RowSecondaryBrush}"
                                                    FontSize="11" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding AvailabilityLine}" Margin="0,3,0,0"
+                                        <TextBlock x:Name="AvailabilityText" Text="{Binding AvailabilityLine}" Margin="0,3,0,0"
                                                    Foreground="{DynamicResource ErrorBrush}"
-                                                   FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                   FontSize="11" TextTrimming="CharacterEllipsis"
+                                                   Visibility="Collapsed" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="1" Text="{Binding ActivityLabel}"
                                                Margin="14,1,0,0" VerticalAlignment="Top"
@@ -134,6 +135,7 @@
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding IsAvailable}" Value="False">
                                         <Setter TargetName="TitleText" Property="Foreground" Value="{DynamicResource DimBrush}" />
+                                        <Setter TargetName="AvailabilityText" Property="Visibility" Value="Visible" />
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>

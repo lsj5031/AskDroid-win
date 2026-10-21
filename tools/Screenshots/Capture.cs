@@ -64,6 +64,8 @@ internal sealed class CaptureResult
     public required string Notes { get; init; }
     public required double Width { get; init; }
     public required double Height { get; init; }
+    public required int PixelWidth { get; init; }
+    public required int PixelHeight { get; init; }
     public required string PngPath { get; init; }
     public required IReadOnlyList<ElementInfo> Elements { get; init; }
     public required double CaptureMs { get; init; }
@@ -122,7 +124,9 @@ internal static class Capture
         instance.AfterLayout?.Invoke();
         root.UpdateLayout();
 
-        var elements = Snapshot(id, root, options.Desktop);
+        // Arrange places root's own coordinate origin inside its margin, so
+        // root-relative bounds need that offset to line up with the bitmap.
+        var elements = Snapshot(id, root, options.Desktop, new Vector(root.Margin.Left, root.Margin.Top));
 
         var scale = options.Scale;
         var pixelWidth = Math.Max(1, (int)Math.Ceiling(width * scale));
@@ -159,6 +163,8 @@ internal static class Capture
             Notes = notes,
             Width = width,
             Height = height,
+            PixelWidth = pixelWidth,
+            PixelHeight = pixelHeight,
             PngPath = fileName,
             Elements = elements,
             CaptureMs = stopwatch.Elapsed.TotalMilliseconds,
@@ -236,10 +242,29 @@ internal static class Capture
         return builder.ToString();
     }
 
-    private static List<ElementInfo> Snapshot(string screen, FrameworkElement root, Color desktop)
+    private static List<ElementInfo> Snapshot(
+        string screen,
+        FrameworkElement root,
+        Color desktop,
+        Vector frameOffset)
     {
         var items = new List<ElementInfo>();
         Walk(root, root, desktop, 1.0, false, screen, items);
+        if (frameOffset != default)
+        {
+            for (var index = 0; index < items.Count; index++)
+            {
+                items[index] = items[index] with
+                {
+                    Bounds = new Rect(
+                        items[index].Bounds.X + frameOffset.X,
+                        items[index].Bounds.Y + frameOffset.Y,
+                        items[index].Bounds.Width,
+                        items[index].Bounds.Height),
+                };
+            }
+        }
+
         return items;
     }
 
@@ -423,8 +448,10 @@ internal static class Capture
     /// <summary>Text drawn with an element opacity blends the glyph toward the backdrop.</summary>
     public static Color Blend(Color foreground, Color background, double opacity)
     {
+        // Composite already resolves the brush alpha into an opaque color; only
+        // the element opacity is left to apply here.
         var color = Composite(foreground, background);
-        var alpha = Math.Clamp(opacity, 0, 1) * (foreground.A / 255.0);
+        var alpha = Math.Clamp(opacity, 0, 1);
         return Color.FromRgb(
             (byte)Math.Round(color.R * alpha + background.R * (1 - alpha)),
             (byte)Math.Round(color.G * alpha + background.G * (1 - alpha)),

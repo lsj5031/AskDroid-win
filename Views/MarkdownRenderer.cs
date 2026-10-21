@@ -78,6 +78,7 @@ internal static partial class MarkdownRenderer
                     codeBackgroundBrush,
                     codeFontFamily,
                     tableBorderBrush,
+                    useCodeBackgroundResource,
                     useTableBorderResource))
             {
                 paragraph = null;
@@ -150,6 +151,7 @@ internal static partial class MarkdownRenderer
         Brush? codeBackgroundBrush,
         FontFamily? codeFontFamily,
         Brush? tableBorderBrush,
+        bool useCodeResource,
         bool useBorderResource)
     {
         if (!TryStripQuoteMarker(lines[lineIndex], out _))
@@ -167,7 +169,15 @@ internal static partial class MarkdownRenderer
         if (string.IsNullOrWhiteSpace(content.ToString()))
             return true;
 
-        var inner = Render(content.ToString(), brush, codeBackgroundBrush, codeFontFamily, tableBorderBrush);
+        // Hand the nested render null for anything that was theme-bound, so the
+        // inner blocks bind with SetResourceReference instead of inheriting the
+        // already-resolved brush and freezing on the current theme's colors.
+        var inner = Render(
+            content.ToString(),
+            brush,
+            useCodeResource ? null : codeBackgroundBrush,
+            codeFontFamily,
+            useBorderResource ? null : tableBorderBrush);
         var section = new Section
         {
             Margin = new Thickness(0, 0, 0, 10),
@@ -218,12 +228,41 @@ internal static partial class MarkdownRenderer
         var lines = markdown.Replace("\r\n", "\n").Split('\n');
         var result = new StringBuilder(markdown.Length);
         var inCodeBlock = false;
+        var codeQuoteDepth = 0;
         for (var index = 0; index < lines.Length; index++)
         {
             var line = lines[index];
-            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
-                inCodeBlock = !inCodeBlock;
-            else if (!inCodeBlock)
+            // Fences are detected after the quote markers are removed, matching
+            // Render, so a code block nested in a blockquote toggles correctly.
+            var probe = line;
+            var quoteDepth = 0;
+            while (TryStripQuoteMarker(probe, out var unquoted))
+            {
+                probe = unquoted;
+                quoteDepth++;
+            }
+
+            if (probe.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            {
+                if (inCodeBlock)
+                {
+                    line = StripQuotePrefix(line, codeQuoteDepth);
+                    inCodeBlock = false;
+                }
+                else
+                {
+                    // Only the markers of the enclosing quote(s) belong to the
+                    // fence; anything deeper is part of the block's content.
+                    codeQuoteDepth = quoteDepth;
+                    line = probe;
+                    inCodeBlock = true;
+                }
+            }
+            else if (inCodeBlock)
+            {
+                line = StripQuotePrefix(line, codeQuoteDepth);
+            }
+            else
             {
                 while (TryStripQuoteMarker(line, out var quoted))
                     line = quoted;
@@ -234,6 +273,13 @@ internal static partial class MarkdownRenderer
                 result.Append('\n');
         }
         return result.ToString();
+    }
+
+    private static string StripQuotePrefix(string line, int levels)
+    {
+        for (var level = 0; level < levels && TryStripQuoteMarker(line, out var quoted); level++)
+            line = quoted;
+        return line;
     }
 
     private static bool TryCreateTable(

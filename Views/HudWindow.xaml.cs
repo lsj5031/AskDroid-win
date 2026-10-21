@@ -1820,8 +1820,10 @@ public partial class HudWindow : Window
 
         // Keep the whole HUD inside the monitor's work area on short displays or
         // high display scaling; the answer region shrinks before the status bar does.
+        // The work area is physical pixels of the target monitor, so it is converted
+        // with that monitor's DPI — the window may still be sitting on another one.
         ConstrainHeightToWorkArea(
-            (info.Work.Bottom - info.Work.Top) * 96.0 / Math.Max(GetDpiForWindow(handle), 96u));
+            (info.Work.Bottom - info.Work.Top) * 96.0 / Math.Max(GetMonitorDpi(monitor, handle), 96u));
 
         var placement = PlacementStore.Load();
         var restorePlacement = placement is { Version: PlacementStore.CurrentVersion } &&
@@ -1891,6 +1893,28 @@ public partial class HudWindow : Window
 
     private static int WidthOf(NativeRect rect) => rect.Right - rect.Left;
 
+    /// <summary>
+    /// DPI of <paramref name="monitor"/> rather than of the monitor the window
+    /// currently occupies. Falls back to the window DPI where Shcore is missing.
+    /// </summary>
+    private static uint GetMonitorDpi(IntPtr monitor, IntPtr window)
+    {
+        const uint MdtEffectiveDpi = 0;
+        try
+        {
+            if (GetDpiForMonitor(monitor, MdtEffectiveDpi, out var dpiX, out _) == 0 && dpiX > 0)
+                return dpiX;
+        }
+        catch (DllNotFoundException)
+        {
+        }
+        catch (EntryPointNotFoundException)
+        {
+        }
+
+        return GetDpiForWindow(window);
+    }
+
     private static int CenteredLeft(NativeRect workArea, NativeRect window) =>
         Math.Max(workArea.Left, workArea.Left + (WidthOf(workArea) - WidthOf(window)) / 2);
 
@@ -1942,6 +1966,9 @@ public partial class HudWindow : Window
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr window);
+
+    [DllImport("Shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, uint dpiType, out uint dpiX, out uint dpiY);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(

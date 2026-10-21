@@ -16,8 +16,4 @@
     <ProjectReference Include="..\..\AskDroid.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Include="..\..\scripts\probe-image.png" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
 </Project>

@@ -60,7 +60,7 @@ internal static class Audit
             width = Math.Round(result.Width, 1),
             height = Math.Round(result.Height, 1),
             captureMs = Math.Round(result.CaptureMs, 2),
-            inkRatio = Math.Round(result.OpaquePixels / (result.Width * result.Height), 3),
+            inkRatio = Math.Round(result.OpaquePixels / (double)(result.PixelWidth * result.PixelHeight), 3),
             file = result.PngPath,
             elements = result.Elements.Select(element => new
             {
@@ -116,7 +116,7 @@ internal static class Audit
             var minContrast = texts.Length == 0 ? 0 : texts.Min(element => element.Contrast!.Value);
             var truncated = result.Elements.Count(element => element.Truncated);
             var tinyTargets = result.Elements.Count(element => IsTinyTarget(element));
-            var ink = result.OpaquePixels * 100.0 / (result.Width * result.Height);
+            var ink = result.OpaquePixels * 100.0 / (result.PixelWidth * result.PixelHeight);
             markdown.AppendLine($"| `{result.Id}` | {result.Width:0}×{result.Height:0} | {ink:0.0}% | {result.Elements.Count} | " +
                                 $"{minContrast:0.00}:1 | {lowContrast} | {truncated} | {tinyTargets} | {result.CaptureMs:0} ms |");
         }

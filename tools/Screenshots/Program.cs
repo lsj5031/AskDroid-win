@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using AskDroid.Services;
 using AskDroid.Views;
 
@@ -11,7 +12,6 @@ namespace AskDroid.Screenshots;
 internal sealed class PerformanceReport
 {
     public required string Markdown { get; init; }
-    public required IReadOnlyList<(string Label, double Milliseconds)> Timings { get; init; }
 }
 
 internal static class Program
@@ -115,7 +115,6 @@ internal static class Program
 
     private static PerformanceReport MeasurePerformance()
     {
-        var timings = new List<(string, double)>();
         var markdown = new System.Text.StringBuilder();
         markdown.AppendLine("## Rendering cost (median of 5 runs, measured on this machine)");
         markdown.AppendLine();
@@ -141,7 +140,6 @@ internal static class Program
             }
 
             var median = Median(samples);
-            timings.Add((label, median));
             markdown.AppendLine($"| {label} | {median:0.00} ms |");
         }
 
@@ -174,7 +172,6 @@ internal static class Program
             LayoutAt(root, 680);
             var layout = stopwatch.Elapsed.TotalMilliseconds;
 
-            timings.Add(($"Transcript rebuild — {turns} past turns", build));
             markdown.AppendLine($"| Transcript rebuild — {turns} past turns (build) | {build:0.00} ms |");
             markdown.AppendLine($"| Transcript rebuild — {turns} past turns (+layout) | {build + layout:0.00} ms |");
         }
@@ -191,7 +188,6 @@ internal static class Program
         var expandedLayout = expandedWatch.Elapsed.TotalMilliseconds;
         markdown.AppendLine($"| Transcript rebuild — 30 turns, all expanded, first build | {expandedBuild:0.00} ms |");
         markdown.AppendLine($"| Transcript rebuild — 30 turns, all expanded, first build (+layout) | {expandedBuild + expandedLayout:0.00} ms |");
-        timings.Add(("Transcript rebuild — 30 expanded, first", expandedBuild + expandedLayout));
 
         // Second and later renders reuse cached turn visuals; only new turns are built.
         var cachedWatch = Stopwatch.StartNew();
@@ -201,7 +197,6 @@ internal static class Program
         LayoutAt(root, 680);
         var cachedLayout = cachedWatch.Elapsed.TotalMilliseconds;
         markdown.AppendLine($"| Transcript rebuild — 30 turns expanded, cached rerender | {cachedBuild + cachedLayout:0.00} ms |");
-        timings.Add(("Transcript rebuild — 30 expanded, cached", cachedBuild + cachedLayout));
 
         // Streaming: 300 flushes of a 24-character delta, the shape of one second of text at 30 fps.
         var streamingHud = new HudWindow();
@@ -218,13 +213,15 @@ internal static class Program
         {
             var streamWatch = Stopwatch.StartNew();
             for (var index = 0; index < 300; index++)
+            {
                 Reflect.Call(streamingHud, "AppendAnswerText", chunk, false);
+                PumpBackgroundWork(streamingHud);
+            }
             streamWatch.Stop();
             var batchMs = streamWatch.Elapsed.TotalMilliseconds;
             markdown.AppendLine(
                 $"| Streaming append batch {batch}: 300 × 24 chars " +
                 $"(answer now {batch * 7.2:0.0} KB) | {batchMs:0.0} ms ({batchMs / 300:0.00} ms each) |");
-            timings.Add(($"Streaming batch {batch}", batchMs));
         }
 
         // Same growth with the reader scrolled away from the bottom: the append
@@ -233,13 +230,15 @@ internal static class Program
         streamingHud.UpdateLayout();
         var noScrollWatch = Stopwatch.StartNew();
         for (var index = 0; index < 300; index++)
+        {
             Reflect.Call(streamingHud, "AppendAnswerText", chunk, false);
+            PumpBackgroundWork(streamingHud);
+        }
         noScrollWatch.Stop();
         var noScrollMs = noScrollWatch.Elapsed.TotalMilliseconds;
         markdown.AppendLine(
             $"| Streaming append batch 4: reader scrolled away (control) | " +
             $"{noScrollMs:0.0} ms ({noScrollMs / 300:0.00} ms each) |");
-        timings.Add(("Streaming without auto-scroll", noScrollMs));
 
 
 
@@ -252,7 +251,22 @@ internal static class Program
         markdown.AppendLine($"Retained managed memory after all probes: **{managed:0.0} MB** " +
                             $"(process private bytes {privateBytes:0.0} MB).");
 
-        return new PerformanceReport { Markdown = markdown.ToString(), Timings = timings };
+        return new PerformanceReport { Markdown = markdown.ToString() };
+    }
+
+    /// <summary>
+    /// Drains queued dispatcher work — the coalesced ScrollToEnd and the layout
+    /// pass it triggers — the way it would complete between real streamed flushes.
+    /// Without this the first append queues the scroll and every later append
+    /// short-circuits on the pending flag, so nothing is laid out or scrolled.
+    /// </summary>
+    private static void PumpBackgroundWork(Window window)
+    {
+        var frame = new DispatcherFrame();
+        window.Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
     }
 
     private static void LayoutAt(FrameworkElement root, double width)

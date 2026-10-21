@@ -602,6 +602,11 @@ internal static class Screens
     {
         var window = new SettingsWindow();
         window.HotkeyBox.Text = "Ctrl+Alt+D";
+        // The window loads the host's %APPDATA%\AskDroid\settings.json, so every
+        // control the captures depend on is reset to its default first.
+        window.EngineBox.SelectedIndex = 0;
+        window.ReasoningBox.SelectedIndex = 0;
+        window.AutonomyBox.SelectedIndex = 0;
         window.ModelBox.Text = string.Empty;
         window.PiPathBox.Text = string.Empty;
         window.DroidPathBox.Text = string.Empty;
