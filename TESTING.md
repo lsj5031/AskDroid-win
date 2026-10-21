@@ -36,6 +36,20 @@ unless the test itself changes.
 The same Release build and test commands run on every push and pull request
 through `.github/workflows/ci.yml`.
 
+## 1c. UI screenshot review
+
+The screenshot harness renders every window and state offscreen (light and dark) and
+writes PNGs plus an automated audit. It needs no engine, no visible window and no
+signed-in CLI:
+
+```powershell
+dotnet run -c Release --project tools\Screenshots
+```
+
+Output lands in `artifacts\ui-screens\`: `gallery.md` (every shot), `audit.md` (WCAG
+contrast, hit-target size, truncation, clipping and rendering timings) and
+`layout.json` (per-element geometry). Re-run it after UI changes and compare.
+
 ## 2. Verify the Droid protocol (no UI)
 
 `scripts/probe-protocol.ps1` performs the exact JSON-RPC exchange the engine sends

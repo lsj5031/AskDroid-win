@@ -20,12 +20,21 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="AskDroid.Tests" />
+    <InternalsVisibleTo Include="AskDroid.Screenshots" />
   </ItemGroup>
 
   <!-- The test project lives in a subfolder; exclude it from the app's compile glob. -->
   <ItemGroup>
     <Compile Remove="AskDroid.Tests\**" />
     <None Remove="AskDroid.Tests\**" />
+  </ItemGroup>
+
+  <!-- The offscreen screenshot harness is a separate project under tools/. -->
+  <ItemGroup>
+    <Compile Remove="tools\**" />
+    <Page Remove="tools\**" />
+    <None Remove="tools\**" />
+    <Resource Remove="tools\**" />
   </ItemGroup>
 
 </Project>
