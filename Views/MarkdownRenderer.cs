@@ -70,6 +70,21 @@ internal static partial class MarkdownRenderer
                 continue;
             }
 
+            if (TryAddBlockQuote(
+                    document,
+                    lines,
+                    ref lineIndex,
+                    defaultBrush,
+                    codeBackgroundBrush,
+                    codeFontFamily,
+                    tableBorderBrush,
+                    useTableBorderResource))
+            {
+                paragraph = null;
+                list = null;
+                continue;
+            }
+
             if (TryCreateTable(
                     lines,
                     lineIndex,
@@ -120,6 +135,105 @@ internal static partial class MarkdownRenderer
                 useCodeBackgroundResource));
 
         return document;
+    }
+
+    /// <summary>
+    /// Renders consecutive <c>&gt;</c>-prefixed lines as a visually quoted block.
+    /// The markers are removed rather than shown as text, so selecting the answer
+    /// copies the prose without Markdown quote characters.
+    /// </summary>
+    private static bool TryAddBlockQuote(
+        FlowDocument document,
+        string[] lines,
+        ref int lineIndex,
+        Brush? brush,
+        Brush? codeBackgroundBrush,
+        FontFamily? codeFontFamily,
+        Brush? tableBorderBrush,
+        bool useBorderResource)
+    {
+        if (!TryStripQuoteMarker(lines[lineIndex], out _))
+            return false;
+
+        var content = new StringBuilder();
+        var index = lineIndex;
+        while (index < lines.Length && TryStripQuoteMarker(lines[index], out var quoted))
+        {
+            content.AppendLine(quoted);
+            index++;
+        }
+
+        lineIndex = index - 1;
+        if (string.IsNullOrWhiteSpace(content.ToString()))
+            return true;
+
+        var inner = Render(content.ToString(), brush, codeBackgroundBrush, codeFontFamily, tableBorderBrush);
+        var section = new Section
+        {
+            Margin = new Thickness(0, 0, 0, 10),
+            Padding = new Thickness(10, 2, 0, 2),
+            BorderThickness = new Thickness(2, 0, 0, 0),
+        };
+        if (useBorderResource)
+            section.SetResourceReference(Block.BorderBrushProperty, "FieldBorderBrush");
+        else if (tableBorderBrush is not null)
+            section.BorderBrush = tableBorderBrush;
+
+        while (inner.Blocks.FirstBlock is { } block)
+        {
+            inner.Blocks.Remove(block);
+            section.Blocks.Add(block);
+        }
+        document.Blocks.Add(section);
+        return true;
+    }
+
+    private static bool TryStripQuoteMarker(string line, out string content)
+    {
+        var index = 0;
+        while (index < line.Length && line[index] == ' ')
+            index++;
+        if (index >= line.Length || line[index] != '>')
+        {
+            content = line;
+            return false;
+        }
+
+        index++;
+        if (index < line.Length && line[index] == ' ')
+            index++;
+        content = line[index..];
+        return true;
+    }
+
+    /// <summary>
+    /// Removes Markdown blockquote markers outside fenced code blocks. Used when
+    /// copying an answer so quoted prose pastes without stray <c>&gt;</c> prefixes.
+    /// </summary>
+    internal static string StripQuoteMarkers(string markdown)
+    {
+        if (markdown.Length == 0)
+            return markdown;
+
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        var result = new StringBuilder(markdown.Length);
+        var inCodeBlock = false;
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var line = lines[index];
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
+                inCodeBlock = !inCodeBlock;
+            else if (!inCodeBlock)
+            {
+                while (TryStripQuoteMarker(line, out var quoted))
+                    line = quoted;
+            }
+
+            result.Append(line);
+            if (index < lines.Length - 1)
+                result.Append('\n');
+        }
+        return result.ToString();
     }
 
     private static bool TryCreateTable(

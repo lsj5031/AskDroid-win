@@ -228,6 +228,70 @@ public class MarkdownRendererTests
             boldRun.ReadLocalValue(TextElement.ForegroundProperty));
     }
 
+    [Fact]
+    public void Render_BlockquoteDropsMarkersAndKeepsInlineFormatting()
+    {
+        const string markdown = """
+            Here's a draft:
+
+            > Hi Sue,
+            >
+            > Thanks for **confirming** the names.
+
+            Next paragraph
+            """;
+
+        var blocks = MarkdownRenderer.Render(
+            markdown,
+            Brushes.Black,
+            tableBorderBrush: Brushes.Gray).Blocks.Cast<Block>().ToArray();
+
+        Assert.Collection(
+            blocks,
+            block => Assert.IsType<Paragraph>(block),
+            block =>
+            {
+                var section = Assert.IsType<Section>(block);
+                Assert.Equal(new Thickness(2, 0, 0, 0), section.BorderThickness);
+
+                var quoted = section.Blocks.Cast<Block>().ToArray();
+                Assert.Equal(2, quoted.Length);
+                var greeting = Assert.IsType<Paragraph>(quoted[0]);
+                Assert.Equal("Hi Sue,",
+                    new TextRange(greeting.ContentStart, greeting.ContentEnd).Text.Trim());
+                var body = Assert.IsType<Paragraph>(quoted[1]);
+                Assert.Contains(body.Inlines.Cast<Inline>(), inline => inline is Bold);
+
+                var text = new TextRange(section.ContentStart, section.ContentEnd).Text;
+                Assert.DoesNotContain(">", text);
+                Assert.Contains("Thanks for", text);
+            },
+            block => Assert.IsType<Paragraph>(block));
+    }
+
+    [Fact]
+    public void Render_NestedBlockquoteNestsQuotedContent()
+    {
+        var section = Assert.IsType<Section>(Assert.Single(
+            MarkdownRenderer.Render("> outer\n> > inner", Brushes.Black).Blocks));
+
+        var blocks = section.Blocks.Cast<Block>().ToArray();
+        Assert.IsType<Paragraph>(blocks[0]);
+        var nested = Assert.IsType<Section>(blocks[1]);
+        var inner = Assert.IsType<Paragraph>(Assert.Single(nested.Blocks));
+        Assert.Equal("inner", new TextRange(inner.ContentStart, inner.ContentEnd).Text.Trim());
+    }
+
+    [Fact]
+    public void StripQuoteMarkers_RemovesQuotePrefixesButLeavesCodeBlocksAlone()
+    {
+        const string markdown = "> quoted\n> > nested\n>\n\n```\n> keep this\n>\n```\n> after";
+
+        var result = MarkdownRenderer.StripQuoteMarkers(markdown);
+
+        Assert.Equal("quoted\nnested\n\n\n```\n> keep this\n>\n```\nafter", result);
+    }
+
     private static void AssertList(Block block, TextMarkerStyle markerStyle, int itemCount)
     {
         var list = Assert.IsType<DocumentList>(block);

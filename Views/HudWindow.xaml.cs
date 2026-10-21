@@ -776,7 +776,9 @@ public partial class HudWindow : Window
         if (answer.Length == 0)
             return;
 
-        Clipboard.SetText(answer);
+        // Blockquote markers are presentation, not content; keep them out of the
+        // clipboard so a drafted reply pastes cleanly into mail clients.
+        Clipboard.SetText(MarkdownRenderer.StripQuoteMarkers(answer));
         var version = ++_copyFeedbackVersion;
         CopyButton.Content = "Copied";
         await Task.Delay(TimeSpan.FromMilliseconds(1500));
