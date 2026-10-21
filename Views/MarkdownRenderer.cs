@@ -226,60 +226,71 @@ internal static partial class MarkdownRenderer
             return markdown;
 
         var lines = markdown.Replace("\r\n", "\n").Split('\n');
-        var result = new StringBuilder(markdown.Length);
-        var inCodeBlock = false;
+        var fenceMarker = '\0';
+        var fenceLength = 0;
         var codeQuoteDepth = 0;
         for (var index = 0; index < lines.Length; index++)
         {
             var line = lines[index];
-            // Fences are detected after the quote markers are removed, matching
-            // Render, so a code block nested in a blockquote toggles correctly.
-            var probe = line;
-            var quoteDepth = 0;
-            while (TryStripQuoteMarker(probe, out var unquoted))
+            if (fenceLength > 0)
             {
-                probe = unquoted;
+                // Only remove the enclosing quote's prefixes. Deeper '>' markers
+                // and fences are literal code, not new Markdown structure.
+                var depth = 0;
+                while (depth < codeQuoteDepth && TryStripQuoteMarker(line, out var unquoted))
+                {
+                    line = unquoted;
+                    depth++;
+                }
+
+                if (depth == codeQuoteDepth)
+                {
+                    if (TryReadCodeFence(line, out var marker, out var length, out var closing) &&
+                        closing && marker == fenceMarker && length >= fenceLength)
+                        fenceLength = 0;
+                    lines[index] = line;
+                    continue;
+                }
+
+                // Leaving a quoted container also ends its unclosed code fence.
+                fenceLength = 0;
+                line = lines[index];
+            }
+
+            var quoteDepth = 0;
+            while (TryStripQuoteMarker(line, out var quoted))
+            {
+                line = quoted;
                 quoteDepth++;
             }
 
-            if (probe.TrimStart().StartsWith("```", StringComparison.Ordinal))
-            {
-                if (inCodeBlock)
-                {
-                    line = StripQuotePrefix(line, codeQuoteDepth);
-                    inCodeBlock = false;
-                }
-                else
-                {
-                    // Only the markers of the enclosing quote(s) belong to the
-                    // fence; anything deeper is part of the block's content.
-                    codeQuoteDepth = quoteDepth;
-                    line = probe;
-                    inCodeBlock = true;
-                }
-            }
-            else if (inCodeBlock)
-            {
-                line = StripQuotePrefix(line, codeQuoteDepth);
-            }
-            else
-            {
-                while (TryStripQuoteMarker(line, out var quoted))
-                    line = quoted;
-            }
-
-            result.Append(line);
-            if (index < lines.Length - 1)
-                result.Append('\n');
+            if (TryReadCodeFence(line, out fenceMarker, out fenceLength, out _))
+                codeQuoteDepth = quoteDepth;
+            lines[index] = line;
         }
-        return result.ToString();
+        return string.Join('\n', lines);
     }
 
-    private static string StripQuotePrefix(string line, int levels)
+    private static bool TryReadCodeFence(string line, out char marker, out int length, out bool closing)
     {
-        for (var level = 0; level < levels && TryStripQuoteMarker(line, out var quoted); level++)
-            line = quoted;
-        return line;
+        marker = '\0';
+        length = 0;
+        closing = false;
+        var trimmed = line.AsSpan().TrimStart(' ');
+        if (line.Length - trimmed.Length > 3 || trimmed.IsEmpty ||
+            trimmed[0] is not ('`' or '~'))
+            return false;
+
+        marker = trimmed[0];
+        var count = 0;
+        while (count < trimmed.Length && trimmed[count] == marker)
+            count++;
+        if (count < 3 || (marker == '`' && trimmed[count..].Contains('`')))
+            return false;
+
+        length = count;
+        closing = trimmed[count..].Trim().IsEmpty;
+        return true;
     }
 
     private static bool TryCreateTable(

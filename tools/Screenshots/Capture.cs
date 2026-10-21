@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -414,23 +413,44 @@ internal static class Capture
     /// Flags text that does not fit its box: either the ellipsis is doing its job,
     /// or — with TextTrimming disabled — the glyphs are hard-clipped mid-character.
     /// </summary>
-    private static bool IsTruncated(TextBlock block)
+    internal static bool IsTruncated(TextBlock block)
     {
-        if (block.TextWrapping != TextWrapping.NoWrap ||
-            block.ActualWidth <= 0 ||
+        if (block.ActualWidth <= 0 ||
             string.IsNullOrWhiteSpace(block.Text))
             return false;
 
-        var formatted = new FormattedText(
-            block.Text,
-            CultureInfo.CurrentUICulture,
-            block.FlowDirection,
-            new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch),
-            block.FontSize,
-            Brushes.Black,
-            VisualTreeHelper.GetDpi(block).PixelsPerDip);
+        var available = new Rect(block.RenderSize);
+        if (LayoutInformation.GetLayoutClip(block) is { } clip)
+            available.Intersect(clip.Bounds);
+        if (available.IsEmpty || available.Width <= 0 || available.Height <= 0)
+            return true;
 
-        return formatted.WidthIncludingTrailingWhitespace > block.ActualWidth + 1.5;
+        // Re-measure without trimming or a height cap, but keep the actual wrapping
+        // width. A two-line status can fit horizontally and still lose later lines.
+        var measured = new TextBlock
+        {
+            Text = block.Text,
+            FontFamily = block.FontFamily,
+            FontSize = block.FontSize,
+            FontStyle = block.FontStyle,
+            FontWeight = block.FontWeight,
+            FontStretch = block.FontStretch,
+            FlowDirection = block.FlowDirection,
+            Language = block.Language,
+            Padding = block.Padding,
+            TextWrapping = block.TextWrapping,
+            TextTrimming = TextTrimming.None,
+            LineHeight = block.LineHeight,
+            LineStackingStrategy = block.LineStackingStrategy,
+        };
+        TextOptions.SetTextFormattingMode(measured, TextOptions.GetTextFormattingMode(block));
+        Typography.SetNumeralAlignment(measured, Typography.GetNumeralAlignment(block));
+        measured.Measure(new Size(
+            block.TextWrapping == TextWrapping.NoWrap ? double.PositiveInfinity : available.Width,
+            double.PositiveInfinity));
+
+        return measured.DesiredSize.Width > available.Width + 1.5 ||
+               measured.DesiredSize.Height > available.Height + 1.5;
     }
 
     public static Color? ResolveColor(Brush? brush) =>

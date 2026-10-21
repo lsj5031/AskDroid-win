@@ -1,11 +1,13 @@
 # AskDroid (Windows) — UI/UX review and remediation
 
 **Scope:** every window and reachable visual state in the app, in both palettes.
-**Date:** 21 October 2026 · **Build:** 0.3.0 (`main` @ `e821ce0` + this change)
+**Date:** 22 October 2026 · **Build:** 0.3.0 (`main` @ `2c16c08` + review fixes)
 **Artifacts:** [contact-sheet.png](contact-sheet.png) (all states on one sheet) · [gallery.md](gallery.md) (all shots) · [audit.md](audit.md) (raw checks) · [layout.json](layout.json) (per-element geometry)
 
-All 13 issues from the first pass are fixed in this change. Every number below was
-re-measured from an identical harness run against the updated app.
+The first-pass UI fixes are summarized below, with remaining limitations called out.
+Current performance numbers come from the regenerated `audit.md`; historical baselines
+are retained for context, not as a controlled before/after benchmark. Streaming cost
+still grows with answer length and is not resolved.
 
 ## How the screenshots were produced
 
@@ -16,7 +18,8 @@ the runtime uses (`RenderTranscript`, `SettleAnswerDocument`, `SetStatus`, `Show
 lays them out at their real window sizes, and renders the visual tree with
 `RenderTargetBitmap`. Drop shadows are padded, transparent pixels are composited over a
 desktop-tone backdrop, and PNGs are written at 96 DPI (plus one 150% frame and one
-short-screen frame).
+short-screen frame). A plain WPF `Application` loads the shared `AppResources.xaml`;
+production startup, global hotkeys, tray icons and single-instance signaling are not run.
 
 ```bash
 dotnet run -c Release --project tools/Screenshots
@@ -29,9 +32,9 @@ Each capture is audited automatically:
 | --- | --- |
 | Text contrast | Rendered foreground composited over the effective background, including inherited opacity; WCAG 2.x relative luminance |
 | Hit targets | Rendered bounds of every control (WCAG 2.5.8 suggests 24×24 CSS px) |
-| Truncation | `FormattedText` width vs actual box width, per `TextBlock` |
+| Truncation | Untrimmed `TextBlock` measurement at the available wrapping width, checked against visible width and height (including layout clips) |
 | Clipping / overflow | `LayoutInformation` clip plus frame-bounds comparison, excluding scroll content |
-| Performance | Median timings for Markdown settle, transcript rebuild and streamed appends |
+| Performance | Five-run median for Markdown settle; single transcript probes; streaming batch totals and mean per append including dispatcher work |
 
 54 captures cover 28 states (HUD 15, Pill 4, Settings 4, Session history 5): 26 of them
 in both light and dark, plus a 150% frame and a short-screen frame. Tray menus, native
@@ -58,29 +61,35 @@ scope.
 | Settings → Behaviour toggles (Droid) | hidden | **y 386–462, visible** |
 | HUD status width with post-run actions + context | 178 DIP (ellipsized) | **262 DIP (full text)** |
 | HUD height on a short work area | 605 DIP, could overflow | **capped, 464 DIP test frame** |
-| Streaming append at 21.6 KB (24 chars) | **15.02 ms** | **0.12–0.15 ms** |
-| Cached transcript rerender, 30 expanded turns | 174–199 ms | **14.8–15.5 ms** |
+| Streaming append at 21.6 KB (24 chars) | **15.02 ms** (historical baseline) | **14.11 ms** including dispatcher work; still grows with length |
+| Cached transcript rerender, 30 expanded turns | 174–199 ms | **13.90 ms** |
 | Pill severity | text only | **dot + failure colour** |
 
 ---
 
 ## Findings and fixes
 
-### 1. Streaming got quadratically slower as answers grew — fixed
+### 1. Streaming cost grows with answer length — unresolved
 
 `AppendAnswerText` forced `UpdateLayout()` + `ScrollToEnd()` on every delta while the
 reader was at the bottom, so cost tracked the whole document.
 
 **Change:** auto-scroll is now coalesced into one dispatcher pass
 (`RequestScrollToBottom`, `HudWindow.xaml.cs`); appends only append. `SettleAnswerDocument`
-uses the same path. Auto-scroll still happens ~30×/s, but layout runs once per frame
-instead of once per delta.
+uses the same path. This removes forced synchronous layout from the append call, but
+does not remove deferred layout cost. The harness pumps the dispatcher after every
+flush so that work is included in the timing.
 
-| Appending 24 chars | Before | After |
+| Appending 24 chars | Historical baseline | Current mean including dispatcher work |
 | --- | ---: | ---: |
-| Answer at 7.2 KB | 4.29 ms | 0.05 ms |
-| Answer at 14.4 KB | 9.95 ms | 0.08 ms |
-| Answer at 21.6 KB | 15.02 ms | 0.15 ms |
+| Answer at 7.2 KB | 4.29 ms | 4.21 ms |
+| Answer at 14.4 KB | 9.95 ms | 9.15 ms |
+| Answer at 21.6 KB | 15.02 ms | 14.11 ms |
+
+The earlier 0.05/0.08/0.15 ms figures omitted deferred work and must not be used as
+evidence of a fix. The previous committed pumped audit measured 11.11/19.01/28.67 ms,
+but that harness also ran production startup. The isolated rerun above replaces both
+sets of results. Neither supports claiming the growth problem is fixed.
 
 ### 2. Settings hid the entire Behaviour section — fixed
 
@@ -100,6 +109,8 @@ sizes to **712 DIP** for Pi (no scrolling) and 760 for Droid with only Paths at 
 (freeing ~90 DIP), the status text now wraps to two lines (`MaxHeight=32`) and every
 status has a tooltip — not just errors. Status width in the transcript state went from
 178 to **262 DIP**; "Done in 6.4s · 812 in · 214 out · Saved" now fits on one line.
+Long error statuses in `hud-stress` still exceed two lines; both palettes now correctly
+report `StatusTextBlock` as truncated, with the full message available in its tooltip.
 
 ### 5. Selected session metadata was 4.11:1 — fixed
 
@@ -132,9 +143,9 @@ outside the frame.
 settles above 16 KB are deferred to `DispatcherPriority.Background` with a version guard,
 so Copy/Open file and the status paint before the document swap.
 
-The parse itself is still ~51 ms at 50 KB (WPF `FlowDocument` construction cannot move
+The parse itself is still ~42 ms at 50 KB (WPF `FlowDocument` construction cannot move
 off the UI thread), so a very long answer still pays one deferred hitch. Small and medium
-answers (≤16 KB) settle synchronously at 0.7–7 ms.
+answers (1 KB / 10 KB probes) settle synchronously at 0.62 / 6.46 ms.
 
 ### 10. Transcript rebuilds cost ~250 ms with expanded turns — fixed
 
@@ -144,11 +155,11 @@ the list; details are still built lazily on first expansion.
 
 | Probe | Before | After |
 | --- | ---: | ---: |
-| 30 expanded turns, full rebuild | 174–199 ms | 14.8–15.5 ms (cached) |
-| Expand/collapse click | rebuilt everything | ~0 (toggle only) |
+| 30 expanded turns, full rebuild | 174–199 ms | 13.90 ms (cached, including layout) |
+| Expand/collapse click | rebuilt everything | toggles cached details; layout cost not measured separately |
 
-The first build of 30 already-expanded turns remains ~178 ms; that cost is now spread
-across 30 individual expansions (~6 ms each).
+The first build of 30 already-expanded turns takes 34.01 ms to construct and 169.50 ms
+including layout. Lazy expansion distributes that work; per-click cost was not measured.
 
 ### 11. Hit targets and scrollbar — fixed
 
@@ -174,26 +185,32 @@ interrupted, red on failure; failure text also uses `ErrorBrush`. Pixel checks c
 
 ## Performance after the changes
 
-Measured on this machine, median of five runs. Full table in `audit.md`.
+Measured on this machine. Markdown timings are medians of five runs; transcript
+probes are single runs. Streaming totals include dispatcher work, with 300 appends
+per batch. Full table in `audit.md`.
 
 | Probe | Result |
 | --- | ---: |
-| Markdown parse — 1 KB / 10 KB / 50 KB | 0.7–1.2 / 6.7–10 / 46–61 ms |
-| Transcript rebuild — 10 past turns (+layout) | 5.5–6.2 ms |
-| Transcript rebuild — 30 past turns (+layout) | 9.5–15.3 ms |
-| Transcript rebuild — 30 expanded, first build | 178–183 ms |
-| Transcript rebuild — 30 expanded, cached | 14.8–15.5 ms |
-| Streaming append ×300 (7.2 → 21.6 KB) | 14.6 → 45.4 ms total |
-| 300 appends with the reader scrolled away (control) | 28.9 ms |
+| Markdown parse — 1 KB / 10 KB / 50 KB | 0.62 / 6.46 / 41.87 ms |
+| Transcript rebuild — 10 past turns (+layout) | 5.15 ms |
+| Transcript rebuild — 30 past turns (+layout) | 9.91 ms |
+| Transcript rebuild — 30 expanded, first build (+layout) | 169.50 ms |
+| Transcript rebuild — 30 expanded, cached (+layout) | 13.90 ms |
+| Streaming append ×300 (7.2 / 14.4 / 21.6 KB) | 1263.1 / 2744.2 / 4232.9 ms total |
+| 300 appends with the reader scrolled away (control) | 5799.6 ms (19.33 ms each) |
 
 ## What still has limits
 
-- **Very long answers** (>16 KB) still spend ~50 ms constructing the formatted document,
+- **Streaming remains length-dependent:** the measured mean reaches 14.11 ms per
+  append in the third batch. The scrolled-away control is also expensive and runs
+  against a still-longer answer, so it is not an equal-length auto-scroll comparison.
+- **Long status messages** still ellipsize after two lines; the audit now detects this.
+- **Very long answers** (>16 KB) still spend ~42 ms at 50 KB constructing the formatted document,
   deferred until after the completion frame. Eliminating it would require an incremental
   document builder.
-- **First expansion** of a turn builds its answer document (~6 ms each); the one-time cost
-  for 30 pre-expanded turns is ~178 ms.
-- **30-turn collapsed rebuild** on each turn completion is ~11 ms — acceptable, but it is
+- **First expansion** of a turn builds its answer document; the one-time cost
+  for 30 pre-expanded turns is ~170 ms including layout.
+- **30-turn collapsed rebuild** on each turn completion is ~10 ms, but it is
   still O(turns) per completion.
 - **Not captured:** tray context menu, native file pickers, `MessageBox`, ComboBox popups,
   and hover/pressed/focus visuals (style-defined, not photographed).
@@ -213,7 +230,8 @@ Measured on this machine, median of five runs. Full table in `audit.md`.
 ## Verification
 
 - `dotnet build -c Release` — 0 warnings, 0 errors.
-- `dotnet test AskDroid.Tests -c Release` — **176/176 pass** (2 tests added for the plain-text
-  fast path and the unavailable-session reason).
+- `dotnet test AskDroid.Tests/AskDroid.Tests.csproj -c Release` — **198/198 pass**,
+  including regression cases for clipboard fences, WCAG thresholds and wrapped-text clipping.
 - Harness re-run: 54 captures, all non-empty; `audit.md` shows 0 contrast failures, 0 tiny
-  targets, 0 elements outside the frame.
+  targets, 0 elements outside the frame, and 8 truncated text elements (including the
+  two stress-status labels that the previous audit missed).

@@ -127,7 +127,7 @@ internal static class Audit
         markdown.AppendLine();
         markdown.AppendLine("## WCAG AA contrast failures");
         markdown.AppendLine();
-        markdown.AppendLine("Normal text needs 4.5:1, large text (≥18.66 DIP, or ≥14 DIP semibold) needs 3:1. " +
+        markdown.AppendLine("Normal text needs 4.5:1, large text (≥24 DIP regular, or ≥18⅔ DIP bold) needs 3:1. " +
                             "Ratios are computed from the rendered foreground/background brushes, including inherited opacity.");
         markdown.AppendLine();
 
@@ -287,11 +287,12 @@ internal static class Audit
         File.WriteAllText(Path.Combine(directory, "audit.md"), markdown.ToString());
     }
 
-    private static bool FailsContrast(ElementInfo element) =>
+    internal static bool FailsContrast(ElementInfo element) =>
         element.Contrast is { } ratio && ratio < (IsLargeText(element) ? 3.0 : 4.5);
 
     private static bool IsLargeText(ElementInfo element) =>
-        element.FontSize >= 18.66 || (element.FontSize >= 14 && element.FontWeight >= 600);
+        element.FontSize >= 18 * 96.0 / 72 ||
+        (element.FontSize >= 14 * 96.0 / 72 && element.FontWeight >= FontWeights.Bold.ToOpenTypeWeight());
 
     private static bool IsTinyTarget(ElementInfo element) =>
         element.Kind == "Control" &&

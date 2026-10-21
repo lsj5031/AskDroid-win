@@ -31,8 +31,16 @@ internal static class Program
             : Path.Combine(repositoryRoot, "artifacts", "ui-screens");
         Directory.CreateDirectory(outputDirectory);
 
-        var app = new App();
-        app.InitializeComponent();
+        // Pumping the dispatcher must not run App.OnStartup (tray, hotkey,
+        // single-instance signaling). Share only the production resources.
+        var app = new Application
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown,
+            Resources = new ResourceDictionary
+            {
+                Source = new Uri("/AskDroid;component/AppResources.xaml", UriKind.Relative),
+            },
+        };
         AppTheme.ApplyTheme(app.Resources, useLightTheme: true);
 
         Console.WriteLine($"AskDroid screen capture → {outputDirectory}");
@@ -116,9 +124,12 @@ internal static class Program
     private static PerformanceReport MeasurePerformance()
     {
         var markdown = new System.Text.StringBuilder();
-        markdown.AppendLine("## Rendering cost (median of 5 runs, measured on this machine)");
+        markdown.AppendLine("## Rendering cost (measured on this machine)");
         markdown.AppendLine();
-        markdown.AppendLine("| Probe | Median |");
+        markdown.AppendLine("Markdown settle is the median of 5 runs. Transcript probes are single runs; " +
+                            "streaming batches include dispatcher work and report total time and mean per append.");
+        markdown.AppendLine();
+        markdown.AppendLine("| Probe | Time |");
         markdown.AppendLine("| --- | ---: |");
 
         foreach (var (label, characters) in new (string, int)[]
@@ -198,7 +209,7 @@ internal static class Program
         var cachedLayout = cachedWatch.Elapsed.TotalMilliseconds;
         markdown.AppendLine($"| Transcript rebuild — 30 turns expanded, cached rerender | {cachedBuild + cachedLayout:0.00} ms |");
 
-        // Streaming: 300 flushes of a 24-character delta, the shape of one second of text at 30 fps.
+        // Streaming: 300 flushes of a 24-character delta (10 seconds of updates at 30 fps).
         var streamingHud = new HudWindow();
         var streamingRoot = (FrameworkElement)streamingHud.Content;
         LayoutAt(streamingRoot, 680);
@@ -224,8 +235,8 @@ internal static class Program
                 $"(answer now {batch * 7.2:0.0} KB) | {batchMs:0.0} ms ({batchMs / 300:0.00} ms each) |");
         }
 
-        // Same growth with the reader scrolled away from the bottom: the append
-        // path skips UpdateLayout/ScrollToEnd, which isolates the auto-scroll cost.
+        // Same growth with the reader scrolled away from the bottom: no auto-scroll
+        // is requested, but dispatcher pumping still includes deferred layout.
         streamingHud.TranscriptScrollViewer.ScrollToTop();
         streamingHud.UpdateLayout();
         var noScrollWatch = Stopwatch.StartNew();

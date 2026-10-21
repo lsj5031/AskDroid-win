@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AskDroid.csproj" />
+    <ProjectReference Include="..\tools\Screenshots\AskDroid.Screenshots.csproj" />
   </ItemGroup>
 
   <ItemGroup>

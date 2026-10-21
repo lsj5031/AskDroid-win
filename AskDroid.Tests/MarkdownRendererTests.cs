@@ -313,6 +313,34 @@ public class MarkdownRendererTests
         Assert.Equal("```\n> keep this\n```", result);
     }
 
+    [Theory]
+    [InlineData("```markdown\n> ```\n> literal quote\n> ```\n```")]
+    [InlineData("~~~sh\n> output.txt\n~~~")]
+    [InlineData("````markdown\n```\n> literal quote\n```\n````")]
+    [InlineData("```\n~~~\n> literal quote\n~~~\n```")]
+    [InlineData("```\n```not a closing fence\n> literal quote\n```")]
+    public void StripQuoteMarkers_PreservesFencedCodeAndStripsFollowingQuote(string code)
+    {
+        Assert.Equal(code + "\nafter", MarkdownRenderer.StripQuoteMarkers(code + "\n> after"));
+    }
+
+    [Fact]
+    public void StripQuoteMarkers_PreservesQuotedFencesInsideQuotedCode()
+    {
+        const string markdown = "> ```markdown\n> > ```\n> > literal quote\n> > ```\n> ```\n> after";
+
+        Assert.Equal("```markdown\n> ```\n> literal quote\n> ```\n```\nafter",
+            MarkdownRenderer.StripQuoteMarkers(markdown));
+    }
+
+    [Fact]
+    public void StripQuoteMarkers_EndsUnclosedFenceWhenLeavingItsQuote()
+    {
+        const string markdown = "> ```\n> code\n\n> > nested quote";
+
+        Assert.Equal("```\ncode\n\nnested quote", MarkdownRenderer.StripQuoteMarkers(markdown));
+    }
+
     private static void AssertList(Block block, TextMarkerStyle markerStyle, int itemCount)
     {
         var list = Assert.IsType<DocumentList>(block);
