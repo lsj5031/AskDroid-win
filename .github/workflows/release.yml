@@ -44,6 +44,6 @@ jobs:
           $asset = "dist/AskDroid-win-x64.exe"
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash
           gh release upload $env:TAG $asset --clobber
-          $body = gh release view $env:TAG --json body -q .body
+          $body = (gh release view $env:TAG --json body -q .body) -join "`n"
           $suffix = "`n`nDownload ``AskDroid-win-x64.exe``. It is a framework-dependent, single-file ReadyToRun build and requires the .NET 10 Desktop Runtime (x64).`n`nSHA-256: ``$hash``"
           gh release edit $env:TAG --title "AskDroid for Windows $env:VERSION" --notes ($body + $suffix)
