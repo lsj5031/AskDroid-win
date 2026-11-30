@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create release PR or publish release
+        id: release
+        uses: googleapis/release-please-action@v5
+
+      - name: Set up .NET
+        if: steps.release.outputs.release_created == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish single-file executable
+        if: steps.release.outputs.release_created == 'true'
+        run: |
+          dotnet publish AskDroid.csproj -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true -p:PublishReadyToRun=true -o dist
+          Move-Item dist/AskDroid.exe dist/AskDroid-win-x64.exe
+
+      - name: Attach executable and record its hash
+        if: steps.release.outputs.release_created == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $asset = "dist/AskDroid-win-x64.exe"
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash
+          gh release upload $env:TAG $asset --clobber
+          $body = gh release view $env:TAG --json body -q .body
+          $suffix = "`n`nDownload ``AskDroid-win-x64.exe``. It is a framework-dependent, single-file ReadyToRun build and requires the .NET 10 Desktop Runtime (x64).`n`nSHA-256: ``$hash``"
+          gh release edit $env:TAG --title "AskDroid for Windows $env:VERSION" --notes ($body + $suffix)
