@@ -67,10 +67,13 @@ public partial class App : Application
 
         _trayIconHandle = AppIcon.TryCreateTrayIcon();
         _tray = new TrayIcon(_trayIconHandle);
-        _tray.Clicked += ToggleHud;
-        _tray.ToggleRequested += ToggleHud;
-        _tray.SettingsRequested += OpenSettingsWindow;
-        _tray.QuitRequested += () => Shutdown();
+        // Tray events arrive inside the shell notification window's native hook.
+        // Defer them so a modal Settings dialog or Quit cannot reenter (or
+        // dispose) that window while the shell callback is still on the stack.
+        _tray.Clicked += () => PostToUi(ToggleHud);
+        _tray.ToggleRequested += () => PostToUi(ToggleHud);
+        _tray.SettingsRequested += () => PostToUi(OpenSettingsWindow);
+        _tray.QuitRequested += () => PostToUi(Quit);
 
         _hotkey = new HotkeyManager();
         _hotkey.Pressed += ToggleHud;
@@ -102,7 +105,35 @@ public partial class App : Application
         })));
     }
 
-    private void ToggleHud() => _hud?.ToggleFromHotkey();
+    private void PostToUi(Action action)
+    {
+        if (_shuttingDown || Dispatcher.HasShutdownStarted)
+            return;
+
+        try
+        {
+            Dispatcher.BeginInvoke(action);
+        }
+        catch (InvalidOperationException)
+        {
+            // The dispatcher began shutting down between the check and the post.
+        }
+    }
+
+    private void Quit()
+    {
+        // Stop late tray/hotkey events immediately; OnExit also sets this flag
+        // before disposing the windows and native helpers.
+        _shuttingDown = true;
+        Shutdown();
+    }
+
+    private void ToggleHud()
+    {
+        if (_shuttingDown || _hud is null || _hud.IsClosed)
+            return;
+        _hud.ToggleFromHotkey();
+    }
 
     private void SubscribeToThemeChanges()
     {
@@ -139,28 +170,59 @@ public partial class App : Application
 
     private void OpenSettingsWindow()
     {
-        var settings = new SettingsWindow { Owner = _hud };
-        settings.ShowDialog();
+        if (_shuttingDown || _hud is null || _hud.IsClosed)
+            return;
+
+        try
+        {
+            var settings = new SettingsWindow { Owner = _hud };
+            settings.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            // A settings failure (including a XAML/resource problem while the
+            // window loads) must not escape the tray callback and terminate
+            // the app. The HUD stays usable; the user can retry.
+            MessageBox.Show(
+                $"Could not open Settings.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
+                "AskDroid", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         ReloadFromSettings();
     }
 
     private void ReloadFromSettings()
     {
-        var loaded = AppSettingsService.Load();
+        if (_shuttingDown || _hud is null || _hud.IsClosed)
+            return;
 
-        // Surface a conflicting hotkey instead of silently going hotkey-dead.
-        if (_hotkey is not null && !_hotkey.TryRegister(loaded.Hotkey))
+        try
         {
+            var loaded = AppSettingsService.Load();
+
+            // Surface a conflicting hotkey instead of silently going hotkey-dead.
+            if (_hotkey is not null && !_hotkey.TryRegister(loaded.Hotkey))
+            {
+                MessageBox.Show(
+                    $"Could not register the global hotkey \"{loaded.Hotkey}\". " +
+                    "Another app may own it — pick a different combo in Settings.",
+                    "AskDroid", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
+            // Push the full settings into the HUD so model/reasoning/autonomy/path
+            // changes reach the next run, not just Topmost.
+            _hud.ReloadSettings();
+            _hud.ReconcileScreenShield();
+        }
+        catch (Exception ex)
+        {
+            // The file is saved; a failure while applying it (for example a
+            // window handle going away) must not terminate the app.
             MessageBox.Show(
-                $"Could not register the global hotkey \"{loaded.Hotkey}\". " +
-                "Another app may own it — pick a different combo in Settings.",
+                $"Settings were saved, but could not be applied.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
                 "AskDroid", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-
-        // Push the full settings into the HUD so model/reasoning/autonomy/path
-        // changes reach the next run, not just Topmost.
-        _hud?.ReloadSettings();
-        _hud?.ReconcileScreenShield();
     }
 
     protected override void OnExit(ExitEventArgs e)

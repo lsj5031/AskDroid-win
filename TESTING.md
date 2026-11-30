@@ -158,6 +158,7 @@ present, and Ctrl+Alt+D reveals the HUD. This is what a login launch does.
 - **Single instance**: launch a second copy while one runs → "AskDroid is already running." dialog, first instance unaffected.
 - **Auth broken** (temporarily `Remove-Item Env:FACTORY_API_KEY` in a shell that then launches the exe): status should report the sign-in hint, not a silent hang.
 - **Crash log**: `%APPDATA%\AskDroid\crash.log` stays empty (or absent) across the whole session. Any content is a bug — include the file in the report.
+- **FailFast crashes bypass the log**: some WPF internals call `Environment.FailFast`, which terminates the process before any managed exception handler can run. `crash.log` therefore stays empty even though the app crashed — the Nov 2026 spell-checker crash is the example. When AskDroid vanishes with no log entry, open **Event Viewer → Windows Logs → Application** and look for an `Application Error` or `.NET Runtime` entry (faulting module often `WindowsBase.dll`, exception code `0x80131623`), or the matching `AppCrash_AskDroid.exe_*` folder under `C:\ProgramData\Microsoft\Windows\WER\ReportArchive`. An empty `crash.log` alone does not prove a clean run.
 - **Settings persistence**: toggle everything, Save, quit, relaunch → all values round-trip via `%APPDATA%\AskDroid\settings.json`.
 - **Reduced motion**: with Windows animation effects off, entrance/pulse animations are skipped — no broken half-states.
 - **High-DPI**: at 150%+ scaling the HUD stays top-center and sharp; the tray icon uses the 32px frame (no blur).
@@ -173,3 +174,5 @@ present, and Ctrl+Alt+D reveals the HUD. This is what a login launch does.
 
 For any failure, attach: the step number, `%APPDATA%\AskDroid\crash.log` if non-empty,
 `%APPDATA%\AskDroid\settings.json` (it contains no secrets), and the probe output if step 2 failed.
+If the app crashed but `crash.log` is empty, attach the Event Viewer `Application Error` /`.NET Runtime`
+entry or the WER `AppCrash_AskDroid.exe_*` report instead — see step 9 for where to find them.

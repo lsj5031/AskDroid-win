@@ -131,13 +131,16 @@
                 </Border>
 
                 <Grid Grid.Row="1">
+                    <!-- WPF's speller can FailFast on CJK/mixed-language input
+                         (Speller.ScanRange). This is a multilingual, free-form
+                         composer, so keep spell checking off. -->
                     <TextBox
                         x:Name="Composer"
                         MaxHeight="140"
                         VerticalScrollBarVisibility="Auto"
                         VerticalContentAlignment="Top"
                         TextWrapping="Wrap"
-                        SpellCheck.IsEnabled="True"
+                        SpellCheck.IsEnabled="False"
                         AcceptsReturn="True" />
                     <TextBlock
                         x:Name="ComposerWatermark"

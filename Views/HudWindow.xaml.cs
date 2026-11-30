@@ -57,7 +57,12 @@ public partial class HudWindow : Window
     private readonly List<string> _activityHistory = new();
     private string? _lastTokenSummary;
     private Paragraph? _streamingParagraph;
-    private bool _markdownSettlementPending;
+    private bool _answerPointerDown;
+    private FlowDocument? _deferredAnswerDocument;
+    private bool _deferredAnswerDocumentDim;
+    private bool _deferredAnswerPreserveSelection;
+    private bool _deferredAnswerFlushQueued;
+    private bool _closed;
     private int _settlementVersion;
     private int _copyFeedbackVersion;
 
@@ -70,6 +75,13 @@ public partial class HudWindow : Window
 
     /// <summary>Raised after the settings dialog closes so the app can re-register the hotkey.</summary>
     public event EventHandler? SettingsRequested;
+
+    // The WPF clipboard and the shell launcher cannot be forced to fail from a
+    // test, so tests inject throwing implementations here to cover the status
+    // text those failures must produce instead of an unhandled exception.
+    internal Action<string> ClipboardWriter { get; set; } = Clipboard.SetText;
+    internal Action<string> FileOpener { get; set; } = path =>
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 
     public HudWindow()
     {
@@ -113,12 +125,21 @@ public partial class HudWindow : Window
                 : Visibility.Collapsed;
             TouchPresence();
         };
-        AnswerTextBlock.SelectionChanged += (_, _) =>
+        AnswerTextBlock.SelectionChanged += (_, _) => QueueFlushDeferredAnswerDocument();
+        AnswerTextBlock.PreviewMouseLeftButtonDown += (_, _) => _answerPointerDown = true;
+        AnswerTextBlock.PreviewMouseUp += (_, _) =>
         {
-            if (_markdownSettlementPending && AnswerTextBlock.Selection.IsEmpty && _currentTurn is not null)
-                SettleAnswerDocument(_currentTurn.Answer);
+            _answerPointerDown = false;
+            QueueFlushDeferredAnswerDocument();
+        };
+        AnswerTextBlock.LostMouseCapture += (_, _) =>
+        {
+            _answerPointerDown = false;
+            QueueFlushDeferredAnswerDocument();
         };
 
+        // Set the first document directly; the swap guard reads the selection,
+        // which only exists once the RichTextBox has a document attached.
         AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "DimBrush");
         AnswerTextBlock.Document = MarkdownRenderer.Render("Answers appear here.", null);
         UpdateEngineLabel();
@@ -163,41 +184,64 @@ public partial class HudWindow : Window
 
     private async void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && Clipboard.ContainsImage())
+        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
         {
             // Read the clipboard on the UI thread (STA-only), then encode the PNG
-            // off-thread so a large paste can't freeze the HUD.
-            var bitmap = Clipboard.GetImage();
-            if (bitmap is not null)
-                bitmap.Freeze();
-
-            e.Handled = true;
-            SetStatus("Attaching image…", dim: true);
-            var version = _attachmentGate.Next();
-            _attachmentLoading = true;
-            AskButton.IsEnabled = false;
-
-            var attached = bitmap is null
-                ? null
-                : await Task.Run(() => AttachedImage.FromBitmapSource(bitmap));
-
-            if (!_attachmentGate.IsCurrent(version))
+            // off-thread so a large paste can't freeze the HUD. Clipboard calls
+            // throw when another app holds the clipboard open; that must surface
+            // as status text, not escape an async void handler and kill the app.
+            BitmapSource? bitmap;
+            try
+            {
+                bitmap = Clipboard.ContainsImage() ? Clipboard.GetImage() : null;
+                if (bitmap is not null)
+                    bitmap.Freeze();
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Could not read the clipboard: {ex.Message}", dim: false, isError: true);
                 return;
-
-            if (attached is not null)
-            {
-                _attachedImage = attached;
-                SetImagePreview(bitmap);
-                PreviewInfoTextBlock.Text = "Clipboard image";
-                SetStatus("Ready · Ctrl+Enter to ask", dim: true);
             }
-            else
-            {
-                SetStatus("That image is unsupported or exceeds the 12 MB / 24 MP limit", dim: false, isError: true);
-            }
-            FinishAttachment(version);
 
-            return;
+            if (bitmap is not null)
+            {
+                e.Handled = true;
+                SetStatus("Attaching image…", dim: true);
+                var version = _attachmentGate.Next();
+                _attachmentLoading = true;
+                AskButton.IsEnabled = false;
+
+                try
+                {
+                    var attached = await Task.Run(() => AttachedImage.FromBitmapSource(bitmap));
+
+                    if (!_attachmentGate.IsCurrent(version))
+                        return;
+
+                    if (attached is not null)
+                    {
+                        _attachedImage = attached;
+                        SetImagePreview(bitmap);
+                        PreviewInfoTextBlock.Text = "Clipboard image";
+                        SetStatus("Ready · Ctrl+Enter to ask", dim: true);
+                    }
+                    else
+                    {
+                        SetStatus("That image is unsupported or exceeds the 12 MB / 24 MP limit", dim: false, isError: true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (_attachmentGate.IsCurrent(version))
+                        SetStatus($"Could not paste that image: {ex.Message}", dim: false, isError: true);
+                }
+                finally
+                {
+                    FinishAttachment(version);
+                }
+
+                return;
+            }
         }
 
         if (e.Key == Key.Enter &&
@@ -216,14 +260,23 @@ public partial class HudWindow : Window
 
     private async void OnComposerDrop(object? sender, DragEventArgs e)
     {
-        if (TryGetFirstImagePath(e) is not { } path)
-            return;
+        try
+        {
+            if (TryGetFirstImagePath(e) is not { } path)
+                return;
 
-        e.Handled = true;
-        await AttachFileAsync(path);
+            e.Handled = true;
+            await AttachFileAsync(path);
+        }
+        catch (Exception ex)
+        {
+            // A dropped file is untrusted input; its failure must not escape
+            // this async void handler and terminate the tray app.
+            SetStatus($"Could not attach that image: {ex.Message}", dim: false, isError: true);
+        }
     }
 
-    private void OnAttachButtonClick(object? sender, RoutedEventArgs e)
+    private async void OnAttachButtonClick(object? sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
@@ -233,7 +286,7 @@ public partial class HudWindow : Window
             Multiselect = false,
         };
         if (dialog.ShowDialog(this) == true)
-            _ = AttachFileAsync(dialog.FileName);
+            await AttachFileAsync(dialog.FileName);
     }
 
     private async Task AttachFileAsync(string path)
@@ -243,42 +296,51 @@ public partial class HudWindow : Window
         _attachmentLoading = true;
         AskButton.IsEnabled = false;
 
-        var result = await AttachedImage.FromFileAsync(path);
-        if (!_attachmentGate.IsCurrent(version))
-            return;
-
-        if (result.Success && result.Image is { } attached)
+        try
         {
-            // Load the preview off-thread too; BitmapImage creation from a frozen
-            // stream is background-safe once we set OnLoad + Freeze.
-            var preview = await Task.Run(() =>
-                LoadPreview(path, attached.PixelWidth, attached.PixelHeight));
+            var result = await AttachedImage.FromFileAsync(path);
             if (!_attachmentGate.IsCurrent(version))
                 return;
 
-            if (preview is null)
+            if (result.Success && result.Image is { } attached)
             {
-                SetStatus("Could not decode that image", dim: false, isError: true);
-                FinishAttachment(version);
+                // Load the preview off-thread too; BitmapImage creation from a frozen
+                // stream is background-safe once we set OnLoad + Freeze.
+                var preview = await Task.Run(() =>
+                    LoadPreview(path, attached.PixelWidth, attached.PixelHeight));
+                if (!_attachmentGate.IsCurrent(version))
+                    return;
+
+                if (preview is null)
+                {
+                    SetStatus("Could not decode that image", dim: false, isError: true);
+                    return;
+                }
+
+                _attachedImage = attached;
+                SetImagePreview(preview);
+                PreviewInfoTextBlock.Text =
+                    $"{attached.Filename} · {attached.PixelWidth}×{attached.PixelHeight}";
+                SetStatus("Ready · Ctrl+Enter to ask", dim: true);
                 return;
             }
 
-            _attachedImage = attached;
-            SetImagePreview(preview);
-            PreviewInfoTextBlock.Text =
-                $"{attached.Filename} · {attached.PixelWidth}×{attached.PixelHeight}";
-            SetStatus("Ready · Ctrl+Enter to ask", dim: true);
-            FinishAttachment(version);
-            return;
+            SetStatus(result.Failure switch
+            {
+                AttachedImage.LoadFailure.TooLarge => "That image exceeds the 12 MB / 24 MP limit",
+                AttachedImage.LoadFailure.Unsupported => "That file is not a supported image",
+                _ => "Could not read that image",
+            }, dim: false, isError: true);
         }
-
-        SetStatus(result.Failure switch
+        catch (Exception ex)
         {
-            AttachedImage.LoadFailure.TooLarge => "That image exceeds the 12 MB / 24 MP limit",
-            AttachedImage.LoadFailure.Unsupported => "That file is not a supported image",
-            _ => "Could not read that image",
-        }, dim: false, isError: true);
-        FinishAttachment(version);
+            if (_attachmentGate.IsCurrent(version))
+                SetStatus($"Could not read that image: {ex.Message}", dim: false, isError: true);
+        }
+        finally
+        {
+            FinishAttachment(version);
+        }
     }
 
     private void OnWindowDrop(object? sender, DragEventArgs e) => OnComposerDrop(sender, e);
@@ -374,8 +436,22 @@ public partial class HudWindow : Window
             Hide();
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        base.OnClosed(e);
+    }
+
+    /// <summary>True once Application shutdown has really closed the window.</summary>
+    internal bool IsClosed => _closed;
+
     internal void ToggleFromHotkey()
     {
+        // During Application.Shutdown the window is closed despite OnClosing's
+        // cancellation; a late tray/hotkey event must not call Show() then.
+        if (_closed)
+            return;
+
         if (_running)
         {
             if (IsVisible)
@@ -789,8 +865,19 @@ public partial class HudWindow : Window
             return;
 
         // Blockquote markers are presentation, not content; keep them out of the
-        // clipboard so a drafted reply pastes cleanly into mail clients.
-        Clipboard.SetText(MarkdownRenderer.StripQuoteMarkers(answer));
+        // clipboard so a drafted reply pastes cleanly into mail clients. Another
+        // app can hold the clipboard open, so report a failed copy instead of
+        // letting the exception escape this async void handler.
+        try
+        {
+            ClipboardWriter(MarkdownRenderer.StripQuoteMarkers(answer));
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not copy: {ex.Message}", dim: false, isError: true);
+            return;
+        }
+
         var version = ++_copyFeedbackVersion;
         CopyButton.Content = "Copied";
         await Task.Delay(TimeSpan.FromMilliseconds(1500));
@@ -801,8 +888,22 @@ public partial class HudWindow : Window
     private void OnOpenFileClick(object? sender, RoutedEventArgs e)
     {
         var path = _currentTurn?.ArchivePath ?? AnswerArchive.LastSavedFile;
-        if (path is not null && File.Exists(path))
-            _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        if (path is null || !File.Exists(path))
+        {
+            SetStatus("That answer file is no longer on disk", dim: false, isError: true);
+            return;
+        }
+
+        try
+        {
+            FileOpener(path);
+        }
+        catch (Exception ex)
+        {
+            // No shell association or the file was removed between the check
+            // and the launch; a click handler exception would kill the app.
+            SetStatus($"Could not open the file: {ex.Message}", dim: false, isError: true);
+        }
     }
 
     // ── Pill mode ────────────────────────────────────────────────────────
@@ -839,6 +940,9 @@ public partial class HudWindow : Window
 
     private void OnPillReopenRequested(object? sender, EventArgs e)
     {
+        if (_closed)
+            return;
+
         _pill?.Hide();
         // Reopening mid-run restores the HUD's shield; the pill is now hidden.
         Show();
@@ -1254,8 +1358,7 @@ public partial class HudWindow : Window
             var emptyText = _conversation.ResumedSession is { } session
                 ? $"**{session.Engine.DisplayName()} context loaded**\n\nNo saved messages are available to display. You can continue this conversation below."
                 : "Answers appear here.";
-            AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "DimBrush");
-            AnswerTextBlock.Document = MarkdownRenderer.Render(emptyText, null);
+            SwapAnswerDocument(MarkdownRenderer.Render(emptyText, null), dim: true, preserveSelection: false);
         }
     }
 
@@ -1711,31 +1814,24 @@ public partial class HudWindow : Window
     {
         // A deferred settle from the previous turn must not paint into this one.
         _settlementVersion++;
-        _markdownSettlementPending = false;
-        AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "TextBrush");
         var paragraph = new Paragraph
         {
             Margin = new Thickness(0, 0, 0, 10),
         };
-        AnswerTextBlock.Document = new FlowDocument(paragraph)
+        _streamingParagraph = paragraph;
+        // A stale selection must not hold back a newly started turn; only a
+        // live pointer gesture on the answer box needs a deferred swap.
+        SwapAnswerDocument(new FlowDocument(paragraph)
         {
             PagePadding = new Thickness(0),
             FontSize = 14,
             LineHeight = 21,
-        };
-        _streamingParagraph = paragraph;
+        }, dim: false, preserveSelection: false);
         return paragraph;
     }
 
     private void SettleAnswerDocument(string markdown)
     {
-        if (!AnswerTextBlock.Selection.IsEmpty)
-        {
-            _markdownSettlementPending = true;
-            return;
-        }
-
-        _markdownSettlementPending = false;
         _streamingParagraph = null;
 
         var version = ++_settlementVersion;
@@ -1748,13 +1844,6 @@ public partial class HudWindow : Window
             {
                 if (version != _settlementVersion)
                     return;
-                if (!AnswerTextBlock.Selection.IsEmpty)
-                {
-                    // The reader started selecting while the swap was pending; settle
-                    // once the selection clears instead of yanking the document away.
-                    _markdownSettlementPending = true;
-                    return;
-                }
 
                 ApplySettledDocument(markdown);
             }));
@@ -1767,10 +1856,67 @@ public partial class HudWindow : Window
     private void ApplySettledDocument(string markdown)
     {
         var wasAtBottom = TranscriptAtBottom();
-        AnswerTextBlock.SetResourceReference(Control.ForegroundProperty, "TextBrush");
-        AnswerTextBlock.Document = MarkdownRenderer.Render(markdown, null);
+        SwapAnswerDocument(MarkdownRenderer.Render(markdown, null), dim: false);
         if (wasAtBottom)
             RequestScrollToBottom();
+    }
+
+    /// <summary>
+    /// True while replacing <see cref="RichTextBox.Document"/> would pull the
+    /// document out from under WPF's TextSelection. That null-refs on mouse-up
+    /// (seen 2026-11-22), so swaps wait for the gesture to finish.
+    /// </summary>
+    private bool AnswerSwapBlocked(bool preserveSelection) =>
+        _answerPointerDown ||
+        AnswerTextBlock.IsMouseCaptureWithin ||
+        (preserveSelection && !AnswerTextBlock.Selection.IsEmpty);
+
+    /// <summary>
+    /// Replaces the answer document, or holds the replacement until the
+    /// reader's gesture ends so the TextEditor never sees its document vanish
+    /// mid-drag. The newest replacement wins.
+    /// </summary>
+    private void SwapAnswerDocument(FlowDocument document, bool dim, bool preserveSelection = true)
+    {
+        if (AnswerSwapBlocked(preserveSelection))
+        {
+            _deferredAnswerDocument = document;
+            _deferredAnswerDocumentDim = dim;
+            _deferredAnswerPreserveSelection = preserveSelection;
+            return;
+        }
+
+        _deferredAnswerDocument = null;
+        AnswerTextBlock.SetResourceReference(
+            Control.ForegroundProperty, dim ? "DimBrush" : "TextBrush");
+        AnswerTextBlock.Document = document;
+    }
+
+    private void QueueFlushDeferredAnswerDocument()
+    {
+        if (_deferredAnswerDocument is null || _deferredAnswerFlushQueued)
+            return;
+
+        _deferredAnswerFlushQueued = true;
+        // Run after the current input event so WPF's TextEditorMouse finishes
+        // its mouse-up handling before the document underneath it changes.
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _deferredAnswerFlushQueued = false;
+            FlushDeferredAnswerDocument();
+        }));
+    }
+
+    private void FlushDeferredAnswerDocument()
+    {
+        if (_deferredAnswerDocument is not { } document ||
+            AnswerSwapBlocked(_deferredAnswerPreserveSelection))
+            return;
+
+        _deferredAnswerDocument = null;
+        AnswerTextBlock.SetResourceReference(
+            Control.ForegroundProperty, _deferredAnswerDocumentDim ? "DimBrush" : "TextBrush");
+        AnswerTextBlock.Document = document;
     }
 
     private void ShowCurrentTurnError(string? message)

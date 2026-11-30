@@ -1,10 +1,15 @@
 using System;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using AskDroid.Services;
 using AskDroid.Views;
 using Xunit;
 
@@ -28,7 +33,83 @@ public sealed class HudWindowTests
                 var closed = false;
                 hud.Closed += (_, _) => closed = true;
                 hud.Show();
+
+                // Replacing the answer FlowDocument while a selection gesture is
+                // live crashed WPF's TextSelection on mouse-up (2026-11-22).
+                var answer = hud.AnswerTextBlock;
+                var initialDocument = answer.Document;
+                answer.Selection.Select(answer.Document.ContentStart, answer.Document.ContentEnd);
+                Assert.False(answer.Selection.IsEmpty);
+
+                typeof(HudWindow)
+                    .GetMethod("ApplySettledDocument", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(hud, new object[] { "## Settled" });
+                Assert.Same(initialDocument, answer.Document);
+
+                answer.Selection.Select(answer.Document.ContentStart, answer.Document.ContentStart);
+                typeof(HudWindow)
+                    .GetMethod("FlushDeferredAnswerDocument", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(hud, null);
+                Assert.NotSame(initialDocument, answer.Document);
+
                 hud.Composer.Text = "Keep this draft";
+
+                // Clipboard contention and a failed shell open must land in the
+                // status line rather than escape a click handler and terminate
+                // the tray app (2026-11-30).
+                var turn = new ConversationTurn
+                {
+                    Id = Guid.NewGuid(),
+                    Question = "copy/open",
+                    Images = Array.Empty<AttachedImage>(),
+                    Answer = "Copy this answer",
+                };
+                typeof(HudWindow).GetField("_currentTurn", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(hud, turn);
+
+                hud.ClipboardWriter = _ => throw new ExternalException("OpenClipboard failed");
+                hud.CopyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.StartsWith("Could not copy:", hud.StatusTextBlock.Text);
+
+                turn.ArchivePath = Path.Combine(
+                    Path.GetTempPath(), $"askdroid-missing-{Guid.NewGuid():N}.md");
+                hud.OpenFileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal("That answer file is no longer on disk", hud.StatusTextBlock.Text);
+
+                var archive = Path.GetTempFileName();
+                try
+                {
+                    turn.ArchivePath = archive;
+                    hud.FileOpener = _ => throw new Win32Exception(1155);
+                    hud.OpenFileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.StartsWith("Could not open the file:", hud.StatusTextBlock.Text);
+                }
+                finally
+                {
+                    File.Delete(archive);
+                }
+
+                // Settings persistence failures must come back as a message
+                // rather than escape the Save click handler (2026-11-30).
+                var settingsWindow = new SettingsWindow();
+                AppSettings? savedSettings = null;
+                bool? launchAtLogin = null;
+                settingsWindow.PersistSettings = saved => savedSettings = saved;
+                settingsWindow.ApplyLaunchAtLogin = enabled => launchAtLogin = enabled;
+                settingsWindow.EngineBox.SelectedIndex = 1; // droid
+                settingsWindow.ModelBox.Text = "unit-test-model";
+
+                Assert.Null(settingsWindow.TryPersist());
+                Assert.NotNull(savedSettings);
+                Assert.Equal("droid", savedSettings!.Engine);
+                Assert.Equal("unit-test-model", savedSettings.Model);
+                Assert.Equal(settingsWindow.LaunchAtLoginBox.IsChecked == true, launchAtLogin);
+
+                settingsWindow.PersistSettings = _ => throw new IOException("settings.json is read-only");
+                launchAtLogin = null;
+                var saveError = settingsWindow.TryPersist();
+                Assert.Contains("settings.json is read-only", saveError);
+                Assert.Null(launchAtLogin);
 
                 hud.Close();
 

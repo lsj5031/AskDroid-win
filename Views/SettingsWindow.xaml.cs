@@ -18,6 +18,11 @@ public partial class SettingsWindow : Window
 
     private readonly AppSettings _loaded;
 
+    // Test seams: a save failure cannot be produced by the real store because
+    // AppSettingsService.Save already swallows I/O errors.
+    internal Action<AppSettings> PersistSettings { get; set; } = AppSettingsService.Save;
+    internal Action<bool> ApplyLaunchAtLogin { get; set; } = LaunchAtLogin.SetEnabled;
+
     public SettingsWindow()
     {
         InitializeComponent();
@@ -40,46 +45,17 @@ public partial class SettingsWindow : Window
         RefreshEngineControls();
         SourceInitialized += (_, _) => ConstrainToWorkArea();
 
-        BrowsePiButton.Click += (_, _) =>
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Filter = "Executables (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All files (*.*)|*.*",
-            };
-            if (dialog.ShowDialog(this) == true)
-                PiPathBox.Text = dialog.FileName;
-        };
-
-        BrowseDroidButton.Click += (_, _) =>
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Filter = "Executables (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All files (*.*)|*.*",
-            };
-            if (dialog.ShowDialog(this) == true)
-                DroidPathBox.Text = dialog.FileName;
-        };
-
-        BrowseWorkingDirButton.Click += (_, _) =>
-        {
-            var dialog = new Microsoft.Win32.OpenFolderDialog();
-            if (dialog.ShowDialog(this) == true)
-                WorkingDirBox.Text = dialog.FolderName;
-        };
-
-        BrowseArchiveButton.Click += (_, _) =>
-        {
-            var dialog = new Microsoft.Win32.OpenFolderDialog();
-            if (dialog.ShowDialog(this) == true)
-                ArchiveBox.Text = dialog.FolderName;
-        };
+        BrowsePiButton.Click += (_, _) => PickFile(PiPathBox);
+        BrowseDroidButton.Click += (_, _) => PickFile(DroidPathBox);
+        BrowseWorkingDirButton.Click += (_, _) => PickFolder(WorkingDirBox);
+        BrowseArchiveButton.Click += (_, _) => PickFolder(ArchiveBox);
 
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                DialogResult = false;
+                CloseWith(false);
             }
         };
 
@@ -124,6 +100,35 @@ public partial class SettingsWindow : Window
                 return;
             }
 
+            if (TryPersist() is { } error)
+            {
+                // Persistence is best-effort, but an unexpected failure must not
+                // escape this click handler and take the tray app down with it.
+                MessageBox.Show(
+                    this,
+                    $"Could not save settings.{Environment.NewLine}{Environment.NewLine}{error}",
+                    "AskDroid",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            CloseWith(true);
+        };
+
+        CancelButton.Click += (_, _) => CloseWith(false);
+        CloseButton.Click += (_, _) => CloseWith(false);
+    }
+
+    /// <summary>
+    /// Writes the current controls into the loaded settings. Returns the
+    /// failure message instead of throwing so the Save click boundary can
+    /// report it without terminating the tray app.
+    /// </summary>
+    internal string? TryPersist()
+    {
+        try
+        {
             _loaded.Hotkey = HotkeyBox.Text.Trim();
             _loaded.Engine = SelectedComboValue(EngineBox);
             _loaded.PiPath = PiPathBox.Text.Trim();
@@ -135,13 +140,14 @@ public partial class SettingsWindow : Window
             _loaded.ArchiveFolder = ArchiveBox.Text.Trim();
             _loaded.Shield = ShieldBox.IsChecked == true;
             _loaded.Topmost = TopmostBox.IsChecked == true;
-            AppSettingsService.Save(_loaded);
-            LaunchAtLogin.SetEnabled(LaunchAtLoginBox.IsChecked == true);
-            DialogResult = true;
-        };
-
-        CancelButton.Click += (_, _) => DialogResult = false;
-        CloseButton.Click += (_, _) => DialogResult = false;
+            PersistSettings(_loaded);
+            ApplyLaunchAtLogin(LaunchAtLoginBox.IsChecked == true);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
     }
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -160,6 +166,59 @@ public partial class SettingsWindow : Window
             // The mouse can be released before WPF starts the native drag.
         }
     }
+
+    private void CloseWith(bool result)
+    {
+        try
+        {
+            DialogResult = result;
+        }
+        catch (InvalidOperationException)
+        {
+            // Shown non-modally (the screenshot harness renders it): close the
+            // window instead of letting the click handler throw.
+            Close();
+        }
+    }
+
+    private void PickFile(TextBox target)
+    {
+        try
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "Executables (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All files (*.*)|*.*",
+            };
+            if (dialog.ShowDialog(this) == true)
+                target.Text = dialog.FileName;
+        }
+        catch (Exception ex)
+        {
+            ShowPickerFailure(ex);
+        }
+    }
+
+    private void PickFolder(TextBox target)
+    {
+        try
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog();
+            if (dialog.ShowDialog(this) == true)
+                target.Text = dialog.FolderName;
+        }
+        catch (Exception ex)
+        {
+            ShowPickerFailure(ex);
+        }
+    }
+
+    private void ShowPickerFailure(Exception ex) =>
+        MessageBox.Show(
+            this,
+            $"Could not open the picker.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
+            "AskDroid",
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
 
     private static void SelectCombo(ComboBox box, string value)
     {
