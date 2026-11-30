@@ -12,3 +12,26 @@
 * remove fixed engine turn deadline ([547c4b8](https://github.com/lsj5031/AskDroid-win/commit/547c4b894f331bc79f04d775a318e1038a9fd613))
 * render blockquotes and strip &gt; markers when copying answers ([e821ce0](https://github.com/lsj5031/AskDroid-win/commit/e821ce0808032fd391f3ca05a0b33279fd2a7119))
 * restore resumed session transcript and activity ([360a602](https://github.com/lsj5031/AskDroid-win/commit/360a60226376fae335fb05a055f4e6b939b95c9d))
+
+## [0.3.0](https://github.com/lsj5031/AskDroid-win/compare/v0.2.0...v0.3.0) (2026-09-23)
+
+AskDroid for Windows 0.3.0 adds session recovery and a broad UI/Markdown refinement pass.
+
+### Highlights
+
+* browse and resume saved Pi and Droid sessions, including sessions from other workspaces
+* adaptive light/dark themes, refined HUD/pill/settings workflows, and improved mixed-DPI placement
+* Markdown tables, theme-aware code blocks, and CJK font fallbacks
+* safer global hotkey validation, single-instance activation, and capture shielding while answers run
+* better streaming, queue/steer controls, error states, accessibility announcements, and session status
+
+## [0.2.0](https://github.com/lsj5031/AskDroid-win/compare/v0.1.0...v0.2.0) (2026-09-21)
+
+AskDroid for Windows 0.2.0 brings the portable conversation features from the macOS release to Windows.
+
+### Highlights
+
+* Pi is now the default engine, with persistent Pi and Droid sessions
+* multi-turn transcript with steering, client-side queueing, interruption, retry, reset, titles, and context usage
+* living Markdown archive files with image preservation across queued and retried turns
+* engine-aware settings, binary discovery, reasoning options, and 60-minute idle session expiry
