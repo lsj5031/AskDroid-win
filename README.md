@@ -4,6 +4,8 @@ AskDroid is a small Windows companion for the Pi and Droid command-line tools.
 Press a keyboard shortcut, type a question, and continue a persistent conversation
 in a lightweight window at the top of your screen.
 
+**On a Mac?** Use [AskDroid](https://github.com/lsj5031/AskDroid), the native macOS app for the same idea.
+
 Answers stream while they are generated. Prior turns remain in a collapsible
 transcript, context usage appears in the footer, and one living Markdown file is
 rewritten as the conversation grows. While an engine works, you can steer Pi's
