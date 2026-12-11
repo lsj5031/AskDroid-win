@@ -50,6 +50,22 @@ Output lands in `artifacts\ui-screens\`: `gallery.md` (every shot), `audit.md` (
 contrast, hit-target size, truncation, clipping and rendering timings) and
 `layout.json` (per-element geometry). Re-run it after UI changes and compare.
 
+## 1d. Window edge check
+
+The HUD is a frameless, transparent window, so a panel shadow paints into the
+transparent margin between the panel and the window bounds. The offscreen harness
+pads that margin, so it cannot show a shadow that gets cut off at the window edge.
+`tools\EdgeProbe` photographs the real window over a light and a dark backdrop and
+prints the luminance falloff outside the panel on all four sides. Every side must
+reach the backdrop value before the window edge, and all four must be equal:
+
+```powershell
+dotnet run -c Release --project tools\EdgeProbe -- check
+```
+
+Captures go to `docs\screenshots\`. The before and after numbers are recorded in
+`docs\screenshots\README.md`.
+
 ## 2. Verify the Droid protocol (no UI)
 
 `scripts/probe-protocol.ps1` performs the exact JSON-RPC exchange the engine sends

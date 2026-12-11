@@ -15,14 +15,13 @@
     <Border
         x:Name="Pill"
         Background="{DynamicResource PanelBrush}"
-        BorderThickness="0"
+        BorderBrush="{DynamicResource PanelBorderBrush}"
+        BorderThickness="1"
         CornerRadius="14"
         Padding="16,8"
-        Margin="4"
-        Cursor="Hand">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="18" Direction="270" Opacity="0.35" ShadowDepth="4" Color="#000000" />
-        </Border.Effect>
+        Margin="10"
+        Cursor="Hand"
+        Effect="{StaticResource PanelShadow}">
         <StackPanel Orientation="Horizontal">
             <!-- Severity survives the collapsed state: green while running,
                  neutral when settled, amber when interrupted, red on failure. -->

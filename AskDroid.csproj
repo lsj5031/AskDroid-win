@@ -21,6 +21,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="AskDroid.Tests" />
     <InternalsVisibleTo Include="AskDroid.Screenshots" />
+    <InternalsVisibleTo Include="AskDroid.EdgeProbe" />
   </ItemGroup>
 
   <!-- The test project lives in a subfolder; exclude it from the app's compile glob. -->

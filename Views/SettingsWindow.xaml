@@ -36,9 +36,6 @@
     </Window.Resources>
 
     <Border Style="{StaticResource PanelStyle}" Margin="12">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="24" Direction="270" Opacity="0.35" ShadowDepth="6" Color="#000000" />
-        </Border.Effect>
 
         <Grid>
             <Grid.RowDefinitions>

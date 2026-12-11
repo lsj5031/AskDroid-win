@@ -92,11 +92,23 @@
         <SolidColorBrush x:Key="ScrollThumbBrush" Color="#80697075" />
     </ResourceDictionary>
 
-    <!-- Floating panels: elevation is declared by the shadow alone. -->
+    <!-- Floating panels: one symmetric shadow that has faded to nothing before the
+         window's transparent margin ends, so no part of it is clipped at the window
+         edge. The hairline border keeps the edge readable on a dark desktop, where a
+         black shadow cannot be seen. -->
+    <DropShadowEffect x:Key="PanelShadow"
+                      BlurRadius="8"
+                      Direction="270"
+                      Opacity="0.18"
+                      ShadowDepth="0"
+                      Color="#000000" />
+
     <Style x:Key="PanelStyle" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Effect" Value="{StaticResource PanelShadow}" />
     </Style>
 
     <Style x:Key="ThemedTextBox" TargetType="TextBox">

@@ -23,11 +23,10 @@
         Margin="12"
         Padding="20"
         Background="{DynamicResource PanelBrush}"
-        BorderThickness="0"
-        CornerRadius="20">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="28" Direction="270" Opacity="0.35" ShadowDepth="8" Color="#000000" />
-        </Border.Effect>
+        BorderBrush="{DynamicResource PanelBorderBrush}"
+        BorderThickness="1"
+        CornerRadius="20"
+        Effect="{StaticResource PanelShadow}">
         <Border.RenderTransform>
             <TranslateTransform />
         </Border.RenderTransform>
