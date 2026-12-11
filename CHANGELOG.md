@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/lsj5031/AskDroid-win/compare/v0.3.1...v0.3.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* keep the floating-window shadow inside the transparent margin ([64838a9](https://github.com/lsj5031/AskDroid-win/commit/64838a972c38a1591a8f89eacd0e03f01920d8b0))
+
 ## [0.3.1](https://github.com/lsj5031/AskDroid-win/compare/v0.3.0...v0.3.1) (2026-11-30)
 
 
