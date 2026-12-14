@@ -7,15 +7,18 @@
     Starts the AskDroid build, finds its own top-level windows by process id
     (never by title), gives each one a fixed size with SetWindowPos, waits until
     consecutive captures are identical (so a half-painted frame is never saved),
-    and captures it with PrintWindow. If Windows returns nothing for a layered
-    window, the shot falls back to a BitBlt of the screen with a solid backdrop
-    placed directly behind the window.
+    and captures it with PrintWindow. A shot that PrintWindow cannot render is
+    skipped and reported; the script never grabs the desktop, so another window
+    can never end up in a picture.
 
     The HUD is driven through UI Automation: set the composer text, press Ask,
     wait for the Copy button, then open Session history and Settings.
 
-    User settings and the saved HUD position are restored at the end, and any
-    answer files written during the run are removed.
+    The demo session writes its answers to a disposable folder: the ArchiveFolder
+    setting, which AnswerArchive.Save and AnswerArchive.WriteConversation use when
+    it is not empty, so %APPDATA%\AskDroid\answers is never written or cleaned.
+    Your settings.json and hud-placement.json are saved and put back, because the
+    app has no switch for its data root.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\screenshots.ps1
@@ -26,7 +29,9 @@ param(
     [string]$App = 'D:\AskDroid\AskDroid.exe',
     [string]$OutDir = '',
     [string]$DemoWorkingDirectory = 'D:\AskDroid-demo',
-    [string]$Prompt = 'When should I use Steer, and when Queue?',
+    # A short table keeps the answer inside the window's maximum height, and the
+    # prompt is short enough that the window title is not cut off.
+    [string]$Prompt = 'Steer vs Queue, in a table',
     [string]$SecondPrompt = 'Explain what a context window is in one sentence.',
     [int]$HudWidthDip = 680,
     [string]$Engine = 'pi',
@@ -86,9 +91,8 @@ public static class AskDroidShots
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, byte[] bits, ref BITMAPINFO info, uint usage);
-    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
 
-    public const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
 
     public static void MakeDpiAware() { SetProcessDPIAware(); }
 
@@ -116,11 +120,6 @@ public static class AskDroidShots
     {
         RECT r; GetWindowRect(hwnd, out r);
         return new[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top };
-    }
-
-    public static void PlaceBehind(IntPtr backdrop, IntPtr target)
-    {
-        SetWindowPos(backdrop, target, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     /// <summary>Captures the whole window, compositing transparency over the backdrop.</summary>
@@ -170,45 +169,6 @@ public static class AskDroidShots
             }
             transparentShare = (double)clear / (w * h);
             Marshal.Copy(dst, 0, data.Scan0, dst.Length);
-        }
-        finally { outBmp.UnlockBits(data); }
-        return outBmp;
-    }
-
-    /// <summary>Captures the window rectangle straight from the screen (backdrop must sit behind).</summary>
-    public static Bitmap CaptureScreen(IntPtr hwnd, Color backdrop)
-    {
-        int[] b = GetBounds(hwnd);
-        int w = b[2], h = b[3];
-        if (w <= 0 || h <= 0) return null;
-
-        IntPtr screen = GetDC(IntPtr.Zero);
-        IntPtr mem = CreateCompatibleDC(screen);
-        IntPtr bmp = CreateCompatibleBitmap(screen, w, h);
-        IntPtr old = SelectObject(mem, bmp);
-        BitBlt(mem, 0, 0, w, h, screen, b[0], b[1], 0x00CC0020 /* SRCCOPY */ | 0x40000000 /* CAPTUREBLT */);
-
-        var info = new BITMAPINFO();
-        info.bmiHeader.biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER));
-        info.bmiHeader.biWidth = w;
-        info.bmiHeader.biHeight = -h;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        var raw = new byte[w * h * 4];
-        int lines = GetDIBits(mem, bmp, 0, (uint)h, raw, ref info, 0);
-
-        SelectObject(mem, old);
-        DeleteObject(bmp);
-        DeleteDC(mem);
-        ReleaseDC(IntPtr.Zero, screen);
-
-        if (lines == 0) return null;
-        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-        var data = outBmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        try
-        {
-            for (int i = 0; i < raw.Length; i += 4) raw[i + 3] = 255;
-            Marshal.Copy(raw, 0, data.Scan0, raw.Length);
         }
         finally { outBmp.UnlockBits(data); }
         return outBmp;
@@ -288,44 +248,72 @@ Add-Type -TypeDefinition $native -ReferencedAssemblies @(
 $appData = Join-Path $env:APPDATA 'AskDroid'
 $settingsPath = Join-Path $appData 'settings.json'
 $placementPath = Join-Path $appData 'hud-placement.json'
-$answersDir = Join-Path $appData 'answers'
+$realAnswersDir = Join-Path $appData 'answers'
+
+# The demo session's own answer folder. The capture sets ArchiveFolder to it, and
+# AnswerArchive.Save / AnswerArchive.WriteConversation use that setting instead
+# of the real answers folder whenever it is not empty, so the demo never writes
+# in %APPDATA%. It sits in the demo working directory (so the Settings shot shows
+# a neutral path) and the run removes the folder whole.
+$demoAnswersDir = Join-Path $DemoWorkingDirectory 'answers'
 $backupDir = Join-Path $env:TEMP ('askdroid-shots-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
-New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-New-Item -ItemType Directory -Path $DemoWorkingDirectory -Force | Out-Null
+function Test-SamePath([string]$left, [string]$right)
+{
+    return [string]::Equals(
+        [System.IO.Path]::GetFullPath($left).TrimEnd('\'),
+        [System.IO.Path]::GetFullPath($right).TrimEnd('\'),
+        [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+if (Test-SamePath $demoAnswersDir $realAnswersDir)
+{
+    throw "The demo answer folder must not be the real one: $demoAnswersDir"
+}
+
+New-Item -ItemType Directory -Path $backupDir, $OutDir, $DemoWorkingDirectory -Force | Out-Null
+
+# Empty the demo folder an earlier run may have left, so an old answer cannot
+# turn up in a new shot.
+if (Test-Path $demoAnswersDir) { Remove-Item $demoAnswersDir -Recurse -Force }
+New-Item -ItemType Directory -Path $demoAnswersDir -Force | Out-Null
 
 foreach ($file in @($settingsPath, $placementPath))
 {
     if (Test-Path $file) { Copy-Item $file (Join-Path $backupDir (Split-Path $file -Leaf)) -Force }
 }
 
-$answersBefore = @()
-if (Test-Path $answersDir) { $answersBefore = Get-ChildItem $answersDir -File | ForEach-Object { $_.FullName } }
+# Only ever read this list, to prove afterwards that the real folder did not change.
+$realAnswersBefore = @()
+if (Test-Path $realAnswersDir)
+{
+    $realAnswersBefore = @(Get-ChildItem $realAnswersDir -File | ForEach-Object { $_.FullName })
+}
 
 $backdrop = [System.Drawing.ColorTranslator]::FromHtml('#ECEFF3')
 $script:askdroidProcess = $null
-$script:backdropForm = $null
 $script:saved = New-Object System.Collections.Generic.List[string]
+$script:skipped = New-Object System.Collections.Generic.List[string]
+$script:strayWrites = 0
 
 function Save-Shot([IntPtr]$hwnd, [string]$name)
 {
-    if ($null -ne $script:backdropForm)
-    {
-        [void][AskDroidShots]::PlaceBehind($script:backdropForm.Handle, $hwnd)
-        Start-Sleep -Milliseconds 250
-    }
-
     $bitmap = $null
     $transparent = 0.0
     $bitmap = [AskDroidShots]::CapturePrintWindow($hwnd, $backdrop, [ref]$transparent)
-    if ($null -eq $bitmap -or $transparent -gt 0.6)
+
+    # A window-only capture or nothing: never a screen grab, because the desktop
+    # can hold other windows at that moment.
+    $problem = $null
+    if ($null -eq $bitmap) { $problem = 'PrintWindow returned nothing' }
+    elseif ($transparent -gt 0.6) { $problem = ('{0:P0} of its pixels came back transparent' -f $transparent) }
+    if ($null -ne $problem)
     {
         if ($null -ne $bitmap) { $bitmap.Dispose() }
-        $bitmap = [AskDroidShots]::CaptureScreen($hwnd, $backdrop)
+        $script:skipped.Add("$name ($problem)")
+        Write-Host ("skipped {0}: {1}. The file in the output folder was left as it was." -f $name, $problem)
+        return
     }
-
-    if ($null -eq $bitmap) { throw "PrintWindow and BitBlt both returned nothing for '$name'." }
 
     try
     {
@@ -455,7 +443,7 @@ try
         Reasoning              = ''
         Autonomy               = $Autonomy
         WorkingDirectory       = $DemoWorkingDirectory
-        ArchiveFolder          = ''
+        ArchiveFolder          = $demoAnswersDir
         Shield                 = $false
         Topmost                = $false
         SelectedEngine         = $(if ($Engine -eq 'droid') { 1 } else { 0 })
@@ -470,21 +458,9 @@ try
     $scale = [double]([AskDroidShots]::ScaleFor($hudHwnd))
     $widthPx = [int]($HudWidthDip * $scale)
     Write-Host ("scale={0} widthPx={1}" -f $scale, $widthPx)
-
-    $backdropForm = New-Object System.Windows.Forms.Form
-    $backdropForm.FormBorderStyle = 'None'
-    $backdropForm.StartPosition = 'Manual'
-    $backdropForm.ShowInTaskbar = $false
-    $backdropForm.BackColor = $backdrop
-    $backdropForm.Bounds = New-Object System.Drawing.Rectangle(0, 0, 400, 400)
-    $backdropForm.Show()
-    $script:backdropForm = $backdropForm
+    Write-Host ("demo answers: {0}" -f $demoAnswersDir)
 
     Set-WindowGeometry $hudHwnd $widthPx ([int](520 * $scale))
-    $backdropWidth = [int]$widthPx + 200
-    $backdropHeight = [int](900 * $scale)
-    $backdropForm.Size = New-Object System.Drawing.Size -ArgumentList $backdropWidth, $backdropHeight
-
     if (Test-Wanted 'hud-idle')
     {
         Wait-AndSave $hudHwnd 'hud-idle'
@@ -518,6 +494,23 @@ try
         # Move the focus off the composer so the capture has no blinking caret.
         try { (Find-ById $hud 'CopyButton').SetFocus() } catch { }
         Start-Sleep -Milliseconds 250
+
+        # Show the answer from its first line, not from the bottom of the scroll.
+        $viewer = Find-ById $hud 'TranscriptScrollViewer'
+        if ($null -ne $viewer)
+        {
+            try
+            {
+                $pattern = $viewer.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+                $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0)
+            }
+            catch { }
+            Start-Sleep -Milliseconds 400
+        }
+
+        # Focus stays on Copy, not on the transcript, so no dashed frame is drawn.
+        try { (Find-ById $hud 'CopyButton').SetFocus() } catch { }
+        Start-Sleep -Milliseconds 300
 
         Set-WindowGeometry $hudHwnd $widthPx ([int](760 * $scale))
         Wait-AndSave $hudHwnd 'hud-answer'
@@ -611,8 +604,6 @@ try
 }
 finally
 {
-    if ($null -ne $script:backdropForm) { $script:backdropForm.Close(); $script:backdropForm.Dispose() }
-
     if ($script:askdroidProcess -and -not $script:askdroidProcess.HasExited -and -not $KeepRunning)
     {
         [void]$script:askdroidProcess.CloseMainWindow()
@@ -627,11 +618,29 @@ finally
         elseif (Test-Path $file) { Remove-Item $file -Force }
     }
 
-    # Remove answer files written during the run only.
-    if (Test-Path $answersDir)
+    # The demo's answer folder is one this run owns, so it goes away whole.
+    $demoFiles = 0
+    if (Test-Path $demoAnswersDir)
     {
-        Get-ChildItem $answersDir -File | Where-Object { $answersBefore -notcontains $_.FullName } |
-            Remove-Item -Force
+        $demoFiles = @(Get-ChildItem $demoAnswersDir -File).Count
+    }
+    Remove-Item $demoAnswersDir -Recurse -Force -ErrorAction SilentlyContinue
+
+    # The real answers folder is only read, never cleaned. Say so if anything
+    # appeared there, so a stray write cannot pass unnoticed.
+    if (Test-Path $realAnswersDir)
+    {
+        $appeared = @(Get-ChildItem $realAnswersDir -File |
+            Where-Object { $realAnswersBefore -notcontains $_.FullName } |
+            ForEach-Object { $_.Name })
+        $script:strayWrites = $appeared.Count
+        if ($appeared.Count -gt 0)
+        {
+            Write-Host ''
+            Write-Host ("WARNING: the real answers folder gained {0} file(s) during the run:" -f $appeared.Count)
+            foreach ($name in $appeared) { Write-Host ("  " + $name) }
+            Write-Host 'They were left in place; the capture must not write there.'
+        }
     }
 
     Remove-Item $backupDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -640,3 +649,14 @@ finally
 Write-Host ''
 Write-Host ("captured: " + ($script:saved -join ', '))
 Write-Host ("output:   " + (Resolve-Path $OutDir))
+Write-Host ("demo answer files removed with {0}: {1}" -f $demoAnswersDir, $demoFiles)
+if ($script:strayWrites -eq 0)
+{
+    Write-Host ("real answers folder untouched: {0}" -f $realAnswersDir)
+}
+if ($script:skipped.Count -gt 0)
+{
+    Write-Host ''
+    Write-Host ("skipped:  " + ($script:skipped -join '; ') + " (no window-only capture was possible; no desktop grab was used)")
+    exit 1
+}

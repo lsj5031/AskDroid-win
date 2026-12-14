@@ -19,10 +19,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\screenshots.ps1 -Engin
 ```
 
 The script uses `D:\AskDroid-demo` as the working directory so no personal paths
-or private conversations appear in the pictures, and it restores your own
-settings, window position and answer folder when it finishes. The captures are
-at 200% display scaling, so text stays sharp when the README scales the image
-down.
+or private conversations appear in the pictures. Answers go to
+`D:\AskDroid-demo\answers`, a folder the run owns and removes whole, so
+`%APPDATA%\AskDroid\answers` is never written and never cleaned. Your own
+`settings.json` and window position are put back when it finishes. Each shot
+comes from the window itself: if Windows cannot render a window that way, the
+shot is skipped and reported, and nothing is copied from the desktop. The
+captures are at 200% display scaling, so text stays sharp when the README
+scales the image down.
 
 ## Window edge captures
 
