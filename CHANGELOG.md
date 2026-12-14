@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3](https://github.com/lsj5031/AskDroid-win/compare/v0.3.2...v0.3.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* keep Droid read-only autonomy from breaking every turn ([598c360](https://github.com/lsj5031/AskDroid-win/commit/598c3609a2f948e78d87d8881cf136dcf3671845))
+* keep the screenshot tool out of the real answers folder ([03d6b1b](https://github.com/lsj5031/AskDroid-win/commit/03d6b1b7633423c2c33690dbcc032e38d373db56))
+
 ## [0.3.2](https://github.com/lsj5031/AskDroid-win/compare/v0.3.1...v0.3.2) (2026-12-11)
 
 
