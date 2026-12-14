@@ -12,7 +12,7 @@ rewritten as the conversation grows. While an engine works, you can steer Pi's
 current turn or queue a follow-up for either engine. Images remain attached through
 queued and retried turns.
 
-![AskDroid HUD showing a live Pi conversation in Chinese](Assets/askdroid-session.png)
+![The AskDroid window showing a question and a streamed answer that renders a Markdown table](docs/screenshots/hud-answer.png)
 
 The optional capture shield asks Windows to omit the HUD from ordinary screenshots
 and screen sharing while an answer is running. The shield is removed when the turn
@@ -65,6 +65,8 @@ dotnet run -c Release
 3. Press `Ctrl+Enter` or click **Ask**.
 4. Read the answer as it appears.
 
+![The window after a normal launch, with an empty composer and the Ready status](docs/screenshots/hud-idle.png)
+
 The status bar shows what AskDroid is doing, the elapsed time, and token usage when
 that information is available. Ask another question after a turn finishes to keep
 the same engine context. Use **New** to clear the transcript and engine context.
@@ -96,6 +98,8 @@ Click the history button in the HUD to browse saved Pi or Droid sessions. The li
 starts with sessions from the selected engine and current working directory; enable
 **Include other workspaces** to search the rest of that engine's local history.
 
+![Session history listing past Pi sessions for the current workspace](docs/screenshots/history.png)
+
 Select a session and click **Continue**, or double-click it. AskDroid loads the
 engine's saved context and restores earlier questions and answers in the transcript.
 The latest turn opens automatically; click an earlier question to expand it. Each
@@ -103,6 +107,8 @@ turn's **Activity** section shows saved thinking, tool calls, and tool results w
 available. Historical image attachments are indicated in the question text.
 Sessions whose files or working directories are missing remain visible but cannot be
 opened.
+
+![A resumed session in the window, with the earlier question and answer restored](docs/screenshots/hud-resumed.png)
 
 ## Attach an image
 
@@ -119,6 +125,8 @@ copy of the image is saved next to the Markdown file.
 
 Open **Settings** from the notification-area menu or the settings button in the
 AskDroid window. Changes are saved automatically when you click **Save**.
+
+![The Settings window with hotkey, engine, behaviour and path fields](docs/screenshots/hud-settings.png)
 
 ### Global hotkey
 

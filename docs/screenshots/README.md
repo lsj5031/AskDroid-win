@@ -1,4 +1,30 @@
-# Window edge captures
+# Screenshots
+
+## Product screenshots
+
+These are the pictures the README uses. `tools/screenshots.ps1` takes them from
+the real window: it starts the app, finds its windows by process id, sets a fixed
+size, waits for two identical frames, and captures with `PrintWindow`.
+
+| File | Shows |
+| --- | --- |
+| `hud-answer.png` | A question and a finished Pi answer with a Markdown table |
+| `hud-idle.png` | A fresh window before the first question |
+| `history.png` | Session history for the current workspace |
+| `hud-resumed.png` | A resumed session with its earlier turn restored |
+| `hud-settings.png` | The Settings window |
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\screenshots.ps1 -Engine pi
+```
+
+The script uses `D:\AskDroid-demo` as the working directory so no personal paths
+or private conversations appear in the pictures, and it restores your own
+settings, window position and answer folder when it finishes. The captures are
+at 200% display scaling, so text stays sharp when the README scales the image
+down.
+
+## Window edge captures
 
 Evidence for the fix to the grey halo around the floating windows (HUD, pill,
 Settings, Session history). The halo was the shared `DropShadowEffect` on the
