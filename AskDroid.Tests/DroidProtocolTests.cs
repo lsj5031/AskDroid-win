@@ -290,13 +290,47 @@ public class DroidProtocolTests
     public void WorkingLabelFor_States(string state, string expected) =>
         Assert.Equal(expected, DroidProtocol.WorkingLabelFor(state));
 
-    // ── ProtocolValue: normalization ─────────────────────────────────────
+    // ── Autonomy mapping: Off must never become "--auto off" ────────────────
 
     [Theory]
-    [InlineData(" High ", "high")]
-    [InlineData("OFF", "off")]
-    [InlineData("", null)]
-    [InlineData("   ", null)]
-    public void ProtocolValue_TrimsAndLowercases(string raw, string? expected) =>
-        Assert.Equal(expected, DroidProtocol.ProtocolValue(raw));
+    [InlineData("off")]
+    [InlineData("OFF ")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("fullauto")] // a value the CLI rejects
+    [InlineData(null)]
+    public void AutonomyArguments_ReadOnlyAndUnknownValues_SendNoFlag(string? value)
+    {
+        Assert.Null(DroidProtocol.AutonomyLevel(value));
+        Assert.Empty(DroidProtocol.AutonomyArguments(value));
+    }
+
+    [Theory]
+    [InlineData("low", "low")]
+    [InlineData(" Medium ", "medium")]
+    [InlineData("HIGH", "high")]
+    public void AutonomyArguments_SupportedLevels_MapToAutoFlag(string raw, string level)
+    {
+        Assert.Equal(level, DroidProtocol.AutonomyLevel(raw));
+        Assert.Equal(new[] { "--auto", level }, DroidProtocol.AutonomyArguments(raw));
+    }
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData("low")]
+    [InlineData("medium")]
+    [InlineData("high")]
+    public void AutonomyArguments_EverySettingsOption_IsAcceptedByDroidCli(string option)
+    {
+        // droid accepts only low, medium and high; read-only means no flag.
+        // Settings may offer only these four values, so none can fail at startup.
+        var arguments = DroidProtocol.AutonomyArguments(option);
+        if (option == "off")
+        {
+            Assert.Empty(arguments);
+            return;
+        }
+
+        Assert.Equal(new[] { "--auto", option }, arguments);
+    }
 }

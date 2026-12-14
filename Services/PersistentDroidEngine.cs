@@ -18,8 +18,7 @@ internal sealed class PersistentDroidEngine : JsonLineEngineClient
         };
         if (StartupSession is not null)
             return arguments;
-        if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
-            arguments.AddRange(["--auto", autonomy]);
+        arguments.AddRange(DroidProtocol.AutonomyArguments(settings.Autonomy));
         if (!string.IsNullOrWhiteSpace(settings.Model))
             arguments.AddRange(["--model", settings.Model.Trim()]);
         if (DroidProtocol.ReasoningValue(settings.Reasoning) is { } reasoning)
@@ -52,7 +51,7 @@ internal sealed class PersistentDroidEngine : JsonLineEngineClient
             parameters["modelId"] = settings.Model.Trim();
         if (DroidProtocol.ReasoningValue(settings.Reasoning) is { } reasoning)
             parameters["reasoningEffort"] = reasoning;
-        if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
+        if (DroidProtocol.AutonomyLevel(settings.Autonomy) is { } autonomy)
             parameters["autonomyLevel"] = autonomy;
 
         return SendRequestAsync(

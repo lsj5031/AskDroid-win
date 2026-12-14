@@ -113,10 +113,10 @@
                     </Grid>
 
                     <TextBlock x:Name="AutonomyLabel"
-                        Text="Autonomy (off = read-only; high can edit files and run commands)"
+                        Text="Autonomy (Off answers questions only: no file changes, no commands)"
                         Style="{StaticResource FieldLabel}" />
-                    <ComboBox x:Name="AutonomyBox">
-                        <ComboBoxItem Content="Droid default" Tag="" />
+                    <ComboBox x:Name="AutonomyBox"
+                              AutomationProperties.Name="Autonomy">
                         <ComboBoxItem Content="Off (read-only)" Tag="off" />
                         <ComboBoxItem Content="Low" Tag="low" />
                         <ComboBoxItem Content="Medium" Tag="medium" />

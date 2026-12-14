@@ -196,7 +196,8 @@ internal sealed class DroidEngine : IDisposable
             else if (_error is { } error)
                 failure = error;
             else if (exitCode != 0)
-                failure = $"Droid exited with code {exitCode}.";
+                failure = $"The Droid engine stopped before it answered (exit code {exitCode}). " +
+                          "Check the engine path and sign-in in Settings.";
             else
                 shouldComplete = true;
         }
@@ -551,7 +552,7 @@ internal sealed class DroidEngine : IDisposable
         if (DroidProtocol.ReasoningValue(settings.Reasoning) is { } reasoning)
             parameters["reasoningEffort"] = reasoning;
 
-        if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
+        if (DroidProtocol.AutonomyLevel(settings.Autonomy) is { } autonomy)
             parameters["autonomyLevel"] = autonomy;
 
         return parameters;
@@ -582,12 +583,10 @@ internal sealed class DroidEngine : IDisposable
     private static void AddOptionalArguments(ProcessStartInfo info, AppSettings settings)
     {
         // Session settings come from JSON-RPC; the flags are passed too because
-        // the original does and droid validates them either way.
-        if (DroidProtocol.ProtocolValue(settings.Autonomy) is { } autonomy)
-        {
-            info.ArgumentList.Add("--auto");
-            info.ArgumentList.Add(autonomy);
-        }
+        // the original does and droid validates them either way. Read-only sends
+        // no flag, because droid rejects "--auto off".
+        foreach (var argument in DroidProtocol.AutonomyArguments(settings.Autonomy))
+            info.ArgumentList.Add(argument);
 
         if (!string.IsNullOrWhiteSpace(settings.Model))
         {

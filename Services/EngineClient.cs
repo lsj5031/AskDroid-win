@@ -544,9 +544,12 @@ internal abstract class JsonLineEngineClient : IEngineClient
             turn = _turn;
         if (turn is not null && !turn.Completion.Task.IsCompleted)
         {
+            // Name the engine as the cause: this is not a normal failed turn,
+            // so the message must not look like one.
             turn.Error ??= exitCode == 0
-                ? $"The {Kind.DisplayName()} process exited."
-                : $"{Kind.DisplayName()} exited with code {exitCode}.";
+                ? $"The {Kind.DisplayName()} engine stopped before it answered. Ask again to restart it."
+                : $"The {Kind.DisplayName()} engine stopped before it answered (exit code {exitCode}). " +
+                  "Check the engine path and sign-in in Settings.";
             FinishTurn(turn, EngineTurnStatus.Failed);
         }
 

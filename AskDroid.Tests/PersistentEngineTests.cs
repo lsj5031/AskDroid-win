@@ -64,7 +64,10 @@ public class PersistentEngineTests : TempDirFixture
         Assert.Equal("partial answer", result.Text);
         Assert.False(engine.IsRunning);
         if (action == "exit")
-            Assert.Equal("Pi exited with code 7.", result.Error);
+            Assert.Equal(
+                "The Pi engine stopped before it answered (exit code 7). " +
+                "Check the engine path and sign-in in Settings.",
+                result.Error);
         if (action == "interrupt")
         {
             var recovered = await engine.SendAsync(

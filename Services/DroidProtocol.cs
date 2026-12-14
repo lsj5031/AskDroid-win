@@ -208,8 +208,23 @@ internal static class DroidProtocol
         return false;
     }
 
-    public static string? ProtocolValue(string value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+    // ── Autonomy mapping ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// The droid --auto level for a stored setting, or null for read-only.
+    /// `droid exec --help` states that no --auto flag means read-only, and that
+    /// the flag accepts only low, medium and high. So Off (and any value the
+    /// CLI would reject) must send no flag at all instead of "--auto off".
+    /// </summary>
+    public static string? AutonomyLevel(string? value)
+    {
+        var normalized = value?.Trim().ToLowerInvariant();
+        return normalized is "low" or "medium" or "high" ? normalized : null;
+    }
+
+    /// <summary>The --auto arguments for a stored setting; empty means read-only.</summary>
+    public static IReadOnlyList<string> AutonomyArguments(string? value) =>
+        AutonomyLevel(value) is { } level ? ["--auto", level] : [];
 
     public static string? ReasoningValue(string? value)
     {

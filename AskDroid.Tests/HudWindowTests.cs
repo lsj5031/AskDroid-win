@@ -99,6 +99,15 @@ public sealed class HudWindowTests
                 settingsWindow.EngineBox.SelectedIndex = 1; // droid
                 settingsWindow.ModelBox.Text = "unit-test-model";
 
+                // Only values droid accepts may be offered: --auto takes low,
+                // medium and high, and Off means no flag (read-only).
+                Assert.Equal(
+                    new[] { "off", "low", "medium", "high" },
+                    settingsWindow.AutonomyBox.Items
+                        .OfType<System.Windows.Controls.ComboBoxItem>()
+                        .Select(item => item.Tag as string)
+                        .ToArray());
+
                 Assert.Null(settingsWindow.TryPersist());
                 Assert.NotNull(savedSettings);
                 Assert.Equal("droid", savedSettings!.Engine);
