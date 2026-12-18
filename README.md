@@ -1,62 +1,80 @@
 # AskDroid for Windows
 
-AskDroid is a small Windows companion for the Pi and Droid command-line tools.
-Press a keyboard shortcut, type a question, and continue a persistent conversation
-in a lightweight window at the top of your screen.
+A small Windows companion for the [Pi](https://pi.dev/docs/latest) and
+[Droid](https://docs.factory.ai/droid-exec/overview) command-line tools. Press a
+keyboard shortcut, type a question, and read the answer as it streams into a
+lightweight window at the top of your screen. AskDroid keeps your conversation
+and engine context between turns, and saves the answers as Markdown files on your
+PC.
 
-**On a Mac?** Use [AskDroid](https://github.com/lsj5031/AskDroid), the native macOS app for the same idea.
+**Demo — 29 seconds, silent** (real screenshots from the AskDroid window):
 
-Answers stream while they are generated. Prior turns remain in a collapsible
-transcript, context usage appears in the footer, and one living Markdown file is
-rewritten as the conversation grows. While an engine works, you can steer Pi's
-current turn or queue a follow-up for either engine. Images remain attached through
-queued and retried turns.
+![AskDroid for Windows promo: hotkey, streamed answer, session history, settings](docs/media/askdroid-win-promo.gif)
 
-![The AskDroid window showing a question and a streamed answer that renders a Markdown table](docs/screenshots/hud-answer.png)
+[MP4](docs/media/askdroid-win-promo.mp4) · [WebM](docs/media/askdroid-win-promo.webm) ·
+[Poster](docs/media/askdroid-win-promo-poster.png) · 1920 × 1080, 30 fps.
 
-The optional capture shield asks Windows to omit the HUD from ordinary screenshots
-and screen sharing while an answer is running. The shield is removed when the turn
-settles, so completed answers can be captured normally.
+**On a Mac?** Use [AskDroid](https://github.com/lsj5031/AskDroid), the native
+macOS app for the same idea.
 
-## What you need
+[Project site](https://lsj5031.github.io/AskDroid-win/) ·
+[Releases](https://github.com/lsj5031/AskDroid-win/releases) ·
+[Issues](https://github.com/lsj5031/AskDroid-win/issues)
 
-Before starting AskDroid, install and sign in to at least one supported CLI:
+## What it does
 
-1. Install the [Pi CLI](https://pi.dev/docs/latest) (the default) or the
-   [Droid CLI](https://docs.factory.ai/droid-exec/overview).
-2. Open PowerShell and confirm that the selected CLI works. For Droid:
+AskDroid is a focused window in front of the CLI you already use. It does not
+bundle a model or an account.
+
+- **One hotkey, from any app.** Press `Ctrl+Alt+D` and the HUD drops in at the top
+  of the screen, focused and ready. Change the key in Settings, or use the tray
+  icon.
+- **Answers stream while they are generated.** Markdown, tables and code render in
+  place. The status bar shows elapsed time, token usage and context usage when the
+  engine reports it.
+- **Persistent conversation.** Keep asking in the same engine context. Earlier
+  turns collapse into a transcript. Use **New** to clear the transcript and start
+  a fresh context.
+- **Steer and queue.** While Pi is working, **Steer** adds a message to the live
+  turn. **Queue** sends the message as the next turn for Pi or Droid. **Cancel**
+  stops the current turn and keeps the session open.
+- **Saved sessions.** Browse past Pi or Droid sessions for the current workspace
+  (or include other workspaces) and continue one with its earlier turns and
+  activity restored.
+- **A living Markdown file.** Completed answers rewrite one title-named file in
+  your archive folder. **Copy** copies the answer; **Open file** opens the archive.
+- **Images.** Attach one image per question: paste a screenshot with `Ctrl+V`,
+  click **Attach**, or drag an image file onto the window.
+- **Capture shield.** Optionally hide the HUD and status pill from ordinary
+  screenshots and screen sharing while an answer is running.
+- **Pill mode.** Press `Esc` during a turn to hide the window. The answer keeps
+  running, and a small status pill stays at the top; click it or press the hotkey
+  to reopen.
+
+## Download and install
+
+Get the latest release from the
+[Releases page](https://github.com/lsj5031/AskDroid-win/releases/latest):
+
+**[Download AskDroid-win-x64.exe](https://github.com/lsj5031/AskDroid-win/releases/latest/download/AskDroid-win-x64.exe)**
+
+You need:
+
+1. **Windows 10 version 2004 or newer** (Windows 11 also works). Newer Windows is
+   needed for the optional capture shield; older builds skip it.
+2. **.NET 10 Desktop Runtime (x64).** The release executable is a
+   framework-dependent, single-file build. Install the runtime from
+   [Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0).
+3. **Pi or Droid CLI, installed and signed in.** Pi is the default. Confirm the
+   CLI works in PowerShell before you start AskDroid, for example:
 
    ```powershell
    droid exec "Reply with the word OK."
    ```
 
-3. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or a
-   newer .NET SDK.
-
-AskDroid is intended for Windows 10 version 2004 or newer.
-
-## Install and start
-
-AskDroid currently runs from a published executable. From PowerShell:
-
-```powershell
-cd path\to\AskDroid
-dotnet publish -c Release -r win-x64 --self-contained false `
-  -p:PublishSingleFile=true -o dist
-Start-Process .\dist\AskDroid.exe
-```
-
-The app starts in the notification area. A normal launch also drops the HUD in
-from the top of the screen so you can ask a question right away; press the
-hotkey to bring it back after hiding it. Login launches (and the `/hidden` flag
-described below) stay hidden until the hotkey is pressed.
-
-If you are working from the source code and only want to run it during development,
-use:
-
-```powershell
-dotnet run -c Release
-```
+Run `AskDroid-win-x64.exe`. The app starts in the notification area and drops the
+HUD in at the top of the screen. Right-click the tray icon for **Toggle HUD**,
+**Settings** or **Quit**.
 
 ## Ask a question
 
@@ -65,195 +83,135 @@ dotnet run -c Release
 3. Press `Ctrl+Enter` or click **Ask**.
 4. Read the answer as it appears.
 
-![The window after a normal launch, with an empty composer and the Ready status](docs/screenshots/hud-idle.png)
+![The AskDroid window after launch, with an empty composer and Ready status](docs/screenshots/hud-idle.png)
 
-The status bar shows what AskDroid is doing, the elapsed time, and token usage when
-that information is available. Ask another question after a turn finishes to keep
-the same engine context. Use **New** to clear the transcript and engine context.
+When the answer is done, click **Copy** or **Open file**. Click **New** to start a
+new conversation. Click the history button to continue a past session.
 
-While a turn is running, the composer remains available:
+![A finished answer with a Markdown table, status bar and action buttons](docs/screenshots/hud-answer.png)
 
-- With Pi, **Steer** injects the message into the live turn and **Queue** waits for
-  the next turn.
-- With Droid, **Queue** sends the message automatically after the current turn.
+### Continue a past session
 
-When the answer is finished, use **Copy** to copy it to the clipboard or **Open
-file** to open the saved Markdown file.
+Click the history button in the HUD to list saved Pi or Droid sessions for the
+current working folder. Enable **Include other workspaces** to search the rest of
+that engine's local history. Select a session and click **Continue** (or
+double-click it) to restore its earlier turns and activity.
 
-Press `Esc` while a question is running to hide the full window. The question
-continues in the background, and a small status pill remains at the top of the
-screen. Click the pill or press the hotkey to reopen the answer.
+![Past Pi sessions for the current workspace](docs/screenshots/history.png)
 
-To stop a question before it finishes, click **Cancel** in the status bar. This
-interrupts only the current turn. The engine process and conversation remain open
-for the next question.
+![A resumed session with the earlier question and answer restored](docs/screenshots/hud-resumed.png)
 
-Press `Esc` while AskDroid is idle to hide the window. You can also use the
-AskDroid icon in the notification area. Right-click it for **Toggle HUD**,
-**Settings**, or **Quit**.
-
-## Continue a past session
-
-Click the history button in the HUD to browse saved Pi or Droid sessions. The list
-starts with sessions from the selected engine and current working directory; enable
-**Include other workspaces** to search the rest of that engine's local history.
-
-![Session history listing past Pi sessions for the current workspace](docs/screenshots/history.png)
-
-Select a session and click **Continue**, or double-click it. AskDroid loads the
-engine's saved context and restores earlier questions and answers in the transcript.
-The latest turn opens automatically; click an earlier question to expand it. Each
-turn's **Activity** section shows saved thinking, tool calls, and tool results when
-available. Historical image attachments are indicated in the question text.
-Sessions whose files or working directories are missing remain visible but cannot be
-opened.
-
-![A resumed session in the window, with the earlier question and answer restored](docs/screenshots/hud-resumed.png)
-
-## Attach an image
+### Attach an image
 
 AskDroid supports one image per question.
 
 - Copy an image or take a screenshot, then press `Ctrl+V` in the AskDroid window.
-- Drag a `.png`, `.jpg`, `.jpeg`, `.gif`, or `.webp` file into the window.
-- Click the **X** on the image preview to remove the attachment.
+- Drag a `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` or `.webp` file onto the window.
+- Click the **X** on the preview to remove it.
 
-The image is sent to the selected engine with the question. When the answer is archived, a
-copy of the image is saved next to the Markdown file.
+The image is sent to the selected engine with the question. When the answer is
+archived, a copy is saved next to the Markdown file.
 
-## Change settings
+## Settings
 
 Open **Settings** from the notification-area menu or the settings button in the
-AskDroid window. Changes are saved automatically when you click **Save**.
+HUD. Changes are saved when you click **Save**.
 
 ![The Settings window with hotkey, engine, behaviour and path fields](docs/screenshots/hud-settings.png)
 
-### Global hotkey
+- **Global hotkey.** Click the field and press a combination that contains `Ctrl`,
+  `Alt`, `Shift` or `Win`. AskDroid warns you if another app already uses it.
+- **Engine.** Choose **Pi** (default) or **Droid**.
+- **Paths.** Leave a CLI path blank to search `PATH`, `%APPDATA%\npm`, local mise
+  shims and `%USERPROFILE%\.local\bin`. Or set the full `.exe`, `.cmd` or `.bat`
+  path.
+- **Working directory.** The folder where the selected engine runs. Blank uses
+  `%APPDATA%\AskDroid\workspace`. A dedicated empty folder is recommended.
+- **Model and reasoning.** Blank uses the engine defaults. Pi supports `Off`,
+  `Minimal`, `Low`, `Medium`, `High`, `X-High` and `Max`; Droid supports `Low`,
+  `Medium` and `High`.
+- **Droid autonomy.** Droid only. Controls whether Droid may change files or run
+  commands inside the selected working folder. The default is **High**; **Off
+  (read-only)** is the safest choice for plain questions. Permission prompts are
+  declined automatically, so AskDroid never waits on a dialog.
+- **Archive folder.** Completed answers go to `%APPDATA%\AskDroid\answers` by
+  default. A conversation uses one title-derived `.md` file that is rewritten
+  atomically after each turn. Images are numbered next to it, such as
+  `pi-explain-request-correlation-2.png`.
+- **Shield from screen captures.** Ask Windows to leave the HUD and running pill
+  out of ordinary screenshots and screen sharing while a turn is running. The
+  shield is removed when the turn ends.
+- **Always on top.** Keeps the AskDroid window above other windows.
+- **Launch at login.** Starts AskDroid in the notification area when you sign in.
+  It stays hidden until you press the hotkey.
 
-Click the hotkey field and press a key combination containing `Ctrl`, `Alt`,
-`Shift`, or `Win`. AskDroid reports a conflict if another application already
-uses the combination.
+Settings are stored in `%APPDATA%\AskDroid\settings.json`.
 
-### Engine and paths
+## Privacy
 
-Choose **Pi** or **Droid**. Pi is the default. Leave the matching path blank to
-search `PATH`, `%APPDATA%\npm`, local mise shims, and
-`%USERPROFILE%\.local\bin`; otherwise set the full `.exe`, `.cmd`, or `.bat` path.
+- **No AskDroid server or account.** AskDroid is a local desktop window around the
+  CLI you choose. It has no analytics and no telemetry, and it does not call a
+  network service of its own.
+- **Your question goes to your CLI.** AskDroid passes the question and any
+  attached image to the local Pi or Droid process. That CLI sends the request to
+  the model provider you configured in it.
+- **Files stay on your PC.** Settings, archived answers and copied images are
+  stored under `%APPDATA%\AskDroid`, or in the archive folder you set.
+- **Capture shield.** The optional shield uses a Windows display-affinity call to
+  exclude the HUD while an answer runs. It is not a security boundary; it hides
+  the window from ordinary capture tools on supported Windows versions.
 
-### Working directory
+## Known limits
 
-This is the folder where the selected engine runs. Leaving it blank uses:
-
-```text
-%APPDATA%\AskDroid\workspace
-```
-
-Using a dedicated folder is recommended. AskDroid passes this folder to the CLI as
-the working directory.
-
-### Model and reasoning
-
-Leave these blank to use the selected engine's defaults. Pi supports `Off`,
-`Minimal`, `Low`, `Medium`, `High`, `X-High`, and `Max`; Droid supports `Low`,
-`Medium`, and `High`.
-
-### Autonomy
-
-Autonomy is Droid-only and controls whether it may make changes or run commands. **Off
-(read-only)** is the safest choice for simply asking questions. Higher levels
-allow more actions, but they remain scoped to the selected working directory.
-Permission requests are declined automatically, so AskDroid will not stop and wait
-for a permission dialog.
-
-### Archive folder
-
-Completed answers are saved by default in:
-
-```text
-%APPDATA%\AskDroid\answers
-```
-
-Set another folder if you want to keep the archive elsewhere. A conversation uses
-one title-derived file such as `pi-explain-request-correlation.md`; every completed
-turn rewrites it atomically. Images are numbered across the conversation, for
-example `pi-explain-request-correlation-2.png`.
-
-### Attach an image
-
-Use the **Attach** button beside the prompt to choose a PNG, JPEG, GIF, BMP, or
-WebP file. You can also paste an image with **Ctrl+V** while the prompt is focused,
-or drag an image file onto the HUD. An image preview appears before you ask the
-question; use the × button to remove it.
-
-### Other options
-
-- **Shield from screen captures** excludes the HUD and running-status pill from
-  ordinary screenshots and screen sharing while an answer is running, when Windows
-  supports capture exclusion. The shield is removed after the turn settles.
-- **Always on top** keeps the AskDroid window above other windows.
-- **Launch at login** starts AskDroid in the notification area when you sign in.
-
-Settings are stored in:
-
-```text
-%APPDATA%\AskDroid\settings.json
-```
+- **One image per question.** The macOS AskDroid accepts several; the Windows
+  protocol layer is ready for a list.
+- **A working CLI is required.** AskDroid does not install or sign in to Pi or
+  Droid. A missing CLI, an expired sign-in or a blocked permission produces an
+  error in the window.
+- **Droid autonomy defaults to High.** Runs are scoped to the selected working
+  directory, but the default lets Droid act there. Choose **Off (read-only)** for
+  plain questions.
+- **Windows only.** On macOS, use [AskDroid](https://github.com/lsj5031/AskDroid).
+- **Streaming is batched.** Text updates render at most about 30 times per second,
+  and very long answers still share one text block.
+- **No installer or auto-updater.** The release is a single executable that needs
+  the .NET 10 Desktop Runtime.
 
 ## Troubleshooting
 
-### Nothing happens when I press the hotkey
+- **The hotkey does nothing.** Check that AskDroid is running in the notification
+  area, try the tray icon, or choose another hotkey in Settings if another app
+  owns `Ctrl+Alt+D`.
+- **AskDroid cannot find the CLI.** Run `Get-Command pi` or `Get-Command droid` in
+  PowerShell. Add the directory to `PATH` or set the full path in Settings.
+- **The answer does not start.** Run the CLI by hand to confirm it is signed in,
+  for example `droid exec "Reply with the word OK."`.
+- **Errors.** AskDroid writes a crash log to `%APPDATA%\AskDroid\crash.log`. Some
+  WPF crashes bypass the log; if the app vanishes with no entry, check Event
+  Viewer → Windows Logs → Application for an `Application Error` or `.NET Runtime`
+  entry. Do not include credentials or access tokens in a report.
 
-- Confirm that AskDroid is running in the notification area.
-- Try the notification-area icon.
-- Open Settings and choose a different hotkey if another application owns
-  `Ctrl+Alt+D`.
+## Feedback
 
-### AskDroid cannot find the selected engine
+Use [Issues](https://github.com/lsj5031/AskDroid-win/issues) for bugs and feature
+ideas. Include the steps that caused the problem, your Windows version, the
+selected engine, and `%APPDATA%\AskDroid\crash.log` if it exists.
 
-Run `Get-Command pi` or `Get-Command droid` in PowerShell. If PowerShell cannot
-find it, add the CLI directory to `PATH` or set the full path in AskDroid Settings.
+## Build from source
 
-### The answer does not start
-
-Run the selected CLI in PowerShell to verify that it is signed in. For Droid:
-
-```powershell
-droid exec "Reply with the word OK."
-```
-
-If that command fails, fix the `droid` CLI setup before using AskDroid.
-
-### Where can I find errors?
-
-AskDroid stores a crash log at:
-
-```text
-%APPDATA%\AskDroid\crash.log
-```
-
-When reporting a problem, include the steps that caused it and the contents of
-this file if it exists. Do not include credentials or access tokens.
-
-## Test the protocol
-
-The repository includes a PowerShell probe that checks the same protocol used by
-AskDroid. Run it from the repository folder:
+The app targets `net10.0-windows` (WPF). With the .NET 10 SDK:
 
 ```powershell
-pwsh -NoProfile -File .\scripts\probe-protocol.ps1
-pwsh -NoProfile -File .\scripts\probe-protocol.ps1 `
-  -Prompt "Reply with exactly the word OK."
-pwsh -NoProfile -File .\scripts\probe-protocol.ps1 `
-  -Prompt "What single color fills the attached image? Answer with one word." `
-  -WithImage
+dotnet build -c Release
+dotnet publish AskDroid.csproj -c Release -r win-x64 --self-contained false `
+  -p:PublishSingleFile=true -p:PublishReadyToRun=true -o dist
 ```
 
-The first command checks the connection without making a model call. The other
-commands make model calls and require a working, signed-in `droid` CLI.
+`dotnet run -c Release` starts a development build. The tests and manual
+checklist are in [TESTING.md](TESTING.md), and the release process is in
+[RELEASING.md](RELEASING.md). The promo video is built from the real screenshots
+by `python tools/promo/build-promo.py`; the static site is in `site/`.
 
-For the complete manual test checklist, see [TESTING.md](TESTING.md).
+## License
 
-## License and source
-
-AskDroid is based on the original [AskDroid project](https://github.com/lsj5031/AskDroid).
-See the repository history and project files for implementation details.
+MIT. See [LICENSE](LICENSE).

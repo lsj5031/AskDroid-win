@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AskDroid for Windows — ask Pi or Droid from one hotkey</title>
+  <meta name="description" content="A small Windows companion for the Pi and Droid command-line tools. Press Ctrl+Alt+D, ask a question, and keep a persistent conversation in a lightweight window at the top of your screen.">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f2ea">
+  <link rel="icon" href="assets/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <meta property="og:title" content="AskDroid for Windows — ask Pi or Droid from one hotkey">
+  <meta property="og:description" content="Press a hotkey, ask a question, and read the answer as it streams. Persistent Pi and Droid sessions on Windows.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://lsj5031.github.io/AskDroid-win/">
+  <meta property="og:image" content="https://lsj5031.github.io/AskDroid-win/assets/video/askdroid-win-promo-poster.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="AskDroid for Windows home">
+        <img src="assets/icon.png" alt="" width="36" height="36">
+        <span>AskDroid <em>for Windows</em></span>
+      </a>
+      <nav aria-label="Main">
+        <a href="#what">What it does</a>
+        <a href="#video">Video</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#setup">Download</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#limits">Limits</a>
+        <a href="https://github.com/lsj5031/AskDroid-win">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <p class="kicker">Windows companion for Pi and Droid</p>
+          <h1>Ask your coding CLI from one hotkey.</h1>
+          <p class="lede">Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd>, type a question, and read the answer as it streams into a small window at the top of your screen. AskDroid keeps the conversation and engine context alive between turns, and saves each answer as a living Markdown file.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/lsj5031/AskDroid-win/releases/latest/download/AskDroid-win-x64.exe">
+              Download for Windows <span class="btn-meta">v0.3.3 · x64 .exe</span>
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/lsj5031/AskDroid-win">View on GitHub</a>
+            <a class="btn btn-ghost" href="https://github.com/lsj5031/AskDroid-win/issues">Open an issue</a>
+          </div>
+          <p class="hero-note">Free and open source (MIT) · Windows 10 version 2004 or newer · Needs the .NET 10 Desktop Runtime (x64) and a signed-in Pi or Droid CLI</p>
+        </div>
+        <figure class="hero-shot">
+          <div class="shot-frame">
+            <img src="assets/screenshots/hud-answer.png" width="1360" height="1215" alt="The AskDroid window showing a question and a finished Pi answer with a Markdown table." fetchpriority="high">
+          </div>
+          <figcaption>A real answer in the AskDroid window: Markdown table, context usage, time and token counts.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="what">
+      <div class="wrap">
+        <p class="kicker">What it does</p>
+        <h2>A small HUD for the CLI you already use.</h2>
+        <p class="section-intro">AskDroid is not another chatbot backend. It runs the Pi or Droid command-line tool on your PC and puts a focused window in front of it, so a quick question never needs a terminal tab.</p>
+        <div class="feature-grid">
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h4M6 13h7M16 10l2 2-2 2"/></svg>
+            </span>
+            <h3>Hotkey HUD</h3>
+            <p>Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> from any app. The window drops in at the top of the screen, focused and ready. Change the key in Settings, or use the tray icon.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 11h11M4 16h7"/><path d="M16 15l3 3 4-5"/></svg>
+            </span>
+            <h3>Streamed answers</h3>
+            <p>Answers appear while the engine works. Markdown, tables and code render in place, with elapsed time, token usage and context usage in the status bar.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H8l-4 3z"/><path d="M8 10h8M8 14h5"/></svg>
+            </span>
+            <h3>Persistent conversation</h3>
+            <p>Ask follow-up questions in the same engine context. Earlier turns collapse into a transcript. Use <strong>New</strong> to start fresh.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M4 12h10M4 17h6"/><path d="M18 5v14M15 9l3-4 3 4"/></svg>
+            </span>
+            <h3>Steer and queue</h3>
+            <p>While an answer runs, <strong>Steer</strong> injects a message into the live Pi turn, and <strong>Queue</strong> sends the next message automatically for Pi or Droid.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14l3 3-3 3"/></svg>
+            </span>
+            <h3>Saved sessions and answers</h3>
+            <p>Browse past Pi or Droid sessions and continue one with its earlier turns restored. Completed answers rewrite one Markdown file; <strong>Copy</strong> and <strong>Open file</strong> are one click away.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-5-5-9 9"/></svg>
+            </span>
+            <h3>Images, paste or drop</h3>
+            <p>Attach one image per question: paste a screenshot with <kbd>Ctrl</kbd>+<kbd>V</kbd>, click <strong>Attach</strong>, or drag an image file onto the window. The image is kept with the archived answer.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="video">
+      <div class="wrap">
+        <p class="kicker">Promo video</p>
+        <h2>See it in 29 seconds.</h2>
+        <p class="section-intro">Silent, 1920 × 1080, built from real screenshots of the AskDroid window: the hotkey, a streamed answer, session history and Settings.</p>
+        <figure class="video-frame">
+          <video controls preload="none" playsinline poster="assets/video/askdroid-win-promo-poster.png" width="1920" height="1080" aria-label="AskDroid for Windows promo video">
+            <source src="assets/video/askdroid-win-promo.mp4" type="video/mp4">
+            <source src="assets/video/askdroid-win-promo.webm" type="video/webm">
+            Your browser cannot play this video. <a href="assets/video/askdroid-win-promo.mp4">Download the MP4</a>.
+          </video>
+        </figure>
+        <p class="video-note">No audio. <a href="assets/video/askdroid-win-promo.mp4">Open the MP4</a> · <a href="assets/video/askdroid-win-promo.webm">WebM</a> · <a href="assets/video/askdroid-win-promo-poster.png">Poster</a> · <a href="https://github.com/lsj5031/AskDroid-win/blob/main/docs/media/askdroid-win-promo.gif">GIF</a></p>
+      </div>
+    </section>
+
+    <section class="section" id="screenshots">
+      <div class="wrap">
+        <p class="kicker">Screenshots</p>
+        <h2>A look inside the window.</h2>
+        <p class="section-intro">Real captures from the running app, taken from its own windows. The demo uses a neutral folder (<code>D:\AskDroid-demo</code>) so no personal paths appear.</p>
+        <div class="shots">
+          <figure class="shot">
+            <div class="shot-frame">
+              <img src="assets/screenshots/hud-idle.png" width="1360" height="511" loading="lazy" alt="The AskDroid window after launch, empty composer and Ready status.">
+            </div>
+            <figcaption><strong>Start</strong> The HUD after launch, with the Pi engine selected and the composer focused.</figcaption>
+          </figure>
+          <figure class="shot">
+            <div class="shot-frame">
+              <img src="assets/screenshots/hud-resumed.png" width="1360" height="715" loading="lazy" alt="A resumed Pi session with the earlier question and answer restored in the window.">
+            </div>
+            <figcaption><strong>Resume</strong> A continued session restores the earlier question, answer and activity.</figcaption>
+          </figure>
+          <figure class="shot">
+            <div class="shot-frame">
+              <img src="assets/screenshots/history.png" width="1240" height="1120" loading="lazy" alt="Session history listing past Pi sessions for the current workspace.">
+            </div>
+            <figcaption><strong>History</strong> Saved Pi or Droid sessions for this workspace, with an option to include other workspaces.</figcaption>
+          </figure>
+          <figure class="shot shot-tall">
+            <div class="shot-frame">
+              <img src="assets/screenshots/hud-settings.png" width="1080" height="1429" loading="lazy" alt="The Settings window with hotkey, engine, behaviour, paths and archive fields.">
+            </div>
+            <figcaption><strong>Settings</strong> Hotkey, engine, model, reasoning, working folder, archive folder and capture shield.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="setup">
+      <div class="wrap">
+        <p class="kicker">Download and setup</p>
+        <h2>Running in three steps.</h2>
+        <p class="section-intro">AskDroid uses the Pi or Droid CLI you install and sign in to. It does not bundle a model or an account.</p>
+        <ol class="steps">
+          <li>
+            <span class="step-num" aria-hidden="true">1</span>
+            <div>
+              <h3>Install the .NET 10 Desktop Runtime (x64)</h3>
+              <p>The release is a framework-dependent, single-file build. Get the runtime from <a href="https://dotnet.microsoft.com/download/dotnet/10.0">Microsoft</a>. You need Windows 10 version 2004 or newer.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num" aria-hidden="true">2</span>
+            <div>
+              <h3>Install and sign in to Pi or Droid</h3>
+              <p>Install <a href="https://pi.dev/docs/latest">Pi</a> (the default) or the <a href="https://docs.factory.ai/droid-exec/overview">Droid CLI</a>, then confirm it works in PowerShell, for example <code>droid exec "Reply with the word OK."</code>.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num" aria-hidden="true">3</span>
+            <div>
+              <h3>Download and start AskDroid</h3>
+              <p>Get <a href="https://github.com/lsj5031/AskDroid-win/releases/latest/download/AskDroid-win-x64.exe"><code>AskDroid-win-x64.exe</code></a> from the <a href="https://github.com/lsj5031/AskDroid-win/releases/latest">latest release</a> and run it. It starts in the notification area and drops the HUD in at the top of the screen. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> to bring it back.</p>
+            </div>
+          </li>
+        </ol>
+        <div class="setup-grid">
+          <div class="code-card">
+            <div class="code-title"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Settings to check first</div>
+            <pre><code><span class="c-dim"># Choose Pi (default) or Droid in Settings</span>
+<span class="c-dim"># Working folder: where the CLI runs</span>
+<span class="c-dim">#   blank = %APPDATA%\AskDroid\workspace</span>
+<span class="c-dim"># Archive folder: saved Markdown answers</span>
+<span class="c-dim">#   blank = %APPDATA%\AskDroid\answers</span>
+<span class="c-dim"># Droid autonomy: Off (read-only) is safest;</span>
+<span class="c-dim">#   the default is High and is limited to the working folder</span></code></pre>
+          </div>
+          <aside class="req-card" aria-label="Requirements">
+            <img src="assets/icon.png" alt="" width="56" height="56" aria-hidden="true">
+            <h3>What you need</h3>
+            <ul>
+              <li><strong>Windows 10 version 2004 or newer</strong> (Windows 11 works too).</li>
+              <li><strong>.NET 10 Desktop Runtime (x64)</strong> for the release executable.</li>
+              <li><strong>Pi or Droid CLI</strong>, installed and signed in.</li>
+              <li><strong>No AskDroid account</strong> and no server to run.</li>
+            </ul>
+            <a class="btn btn-primary" href="https://github.com/lsj5031/AskDroid-win/blob/main/README.md">Read the full README</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="privacy">
+      <div class="wrap">
+        <p class="kicker">Privacy</p>
+        <h2>Runs on your PC. No AskDroid server.</h2>
+        <p class="section-intro">AskDroid is a local desktop window around the CLI you choose. It has no analytics, no telemetry and no AskDroid account.</p>
+        <div class="privacy-grid">
+          <article class="privacy-card">
+            <h3>Your question goes to your CLI</h3>
+            <p>AskDroid passes the question and any attached image to the local Pi or Droid process. That CLI sends the request to the model provider you configured in it. AskDroid does not add another network hop.</p>
+          </article>
+          <article class="privacy-card">
+            <h3>Files stay on your disk</h3>
+            <p>Settings live in <code>%APPDATA%\AskDroid\settings.json</code>. Archived answers and copied images go to <code>%APPDATA%\AskDroid\answers</code>, or to the archive folder you choose in Settings.</p>
+          </article>
+          <article class="privacy-card">
+            <h3>Screen capture shield</h3>
+            <p>The optional shield asks Windows to leave the HUD and status pill out of ordinary screenshots and screen sharing while an answer is running. It is removed when the turn ends. Windows 10 version 2004 or newer is needed; older builds skip the shield.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="limits">
+      <div class="wrap">
+        <p class="kicker">Known limits</p>
+        <h2>What it does not do yet.</h2>
+        <div class="limits-grid">
+          <div class="limit">
+            <h3>One image per question</h3>
+            <p>You can paste, attach or drag one image for each question. The macOS AskDroid accepts several; the Windows protocol layer is ready for a list.</p>
+          </div>
+          <div class="limit">
+            <h3>It needs a working CLI</h3>
+            <p>AskDroid does not install or sign in to Pi or Droid. If the CLI is missing, not signed in or blocked by permissions, the turn fails with a message in the window.</p>
+          </div>
+          <div class="limit">
+            <h3>Droid autonomy defaults to High</h3>
+            <p>For Droid, autonomy controls whether the engine may change files or run commands inside the selected working folder. <strong>Off (read-only)</strong> is the safest choice for plain questions. Permission prompts are declined automatically.</p>
+          </div>
+          <div class="limit">
+            <h3>Windows only</h3>
+            <p>This app is a WPF desktop app for Windows. On macOS, use the original <a href="https://github.com/lsj5031/AskDroid">AskDroid</a>.</p>
+          </div>
+          <div class="limit">
+            <h3>Long answers share one text block</h3>
+            <p>Streaming text is batched to about 30 updates per second. Very long answers still render in one text block, so selection and scrolling can feel less smooth.</p>
+          </div>
+          <div class="limit">
+            <h3>No installer</h3>
+            <p>The release is a single executable that needs the .NET 10 Desktop Runtime. There is no MSI, auto-updater or portable zip.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section cta" id="mac">
+      <div class="wrap cta-inner">
+        <img src="assets/icon.png" alt="" width="72" height="72" aria-hidden="true">
+        <h2>On a Mac, or want to report a problem?</h2>
+        <p>The same idea exists as a native macOS app. For bugs, questions or feature ideas on Windows, open an issue and include the steps and your <code>%APPDATA%\AskDroid\crash.log</code> if it exists.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/lsj5031/AskDroid-win/issues">Open an issue</a>
+          <a class="btn btn-ghost" href="https://github.com/lsj5031/AskDroid-win">AskDroid for Windows on GitHub</a>
+          <a class="btn btn-ghost" href="https://github.com/lsj5031/AskDroid">AskDroid for macOS</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.png" alt="" width="28" height="28" aria-hidden="true">
+        <span>AskDroid for Windows</span>
+      </div>
+      <p>A small Windows companion for Pi and Droid. Free and open source under the MIT license.</p>
+      <nav aria-label="Footer">
+        <a href="https://github.com/lsj5031/AskDroid-win">GitHub</a>
+        <a href="https://github.com/lsj5031/AskDroid-win/releases">Releases</a>
+        <a href="https://github.com/lsj5031/AskDroid-win/issues">Issues</a>
+        <a href="https://github.com/lsj5031/AskDroid-win/blob/main/README.md">README</a>
+        <a href="https://github.com/lsj5031/AskDroid-win/blob/main/LICENSE">License</a>
+        <a href="https://github.com/lsj5031/AskDroid">AskDroid for macOS</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
